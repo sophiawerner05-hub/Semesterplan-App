@@ -833,7 +833,136 @@ header {
   flex-wrap: wrap;
 }
 
-/* AKTUELLE WOCHE FORTSCHRITTSKREIS + BALKEN */
+/* WOCHENÜBERSICHT: TOP-BEREICH (LINKS RING, RECHTS UHR + POMODORO) */
+.week-overview-top-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 16px;
+  align-items: stretch;
+}
+@media (max-width: 900px) {
+  .week-overview-top-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.week-ring-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+.week-big-ring {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: conic-gradient(var(--primary) calc(var(--cw-pct, 0) * 1%), var(--primary-border) 0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+}
+.week-big-ring::after {
+  content: "";
+  position: absolute;
+  width: 102px;
+  height: 102px;
+  border-radius: 50%;
+  background: var(--card-bg);
+}
+.week-big-ring-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.week-big-ring-pct {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+  line-height: 1.1;
+}
+.week-big-ring-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.week-pomodoro-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+.week-clock-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--primary-border);
+  padding-bottom: 8px;
+}
+.week-clock-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  display: block;
+}
+.week-live-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+.week-pomo-center {
+  text-align: center;
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.week-pomo-countdown {
+  font-variant-numeric: tabular-nums;
+  font-size: 2.35rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+  line-height: 1.1;
+}
+.week-pomo-linked-task {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+.week-pomo-settings-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.week-pomo-mode-btns {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.week-pomo-action-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.week-pomo-action-btns .btn {
+  flex: 1;
+}
+.week-overview-modules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+/* AKTUELLE WOCHE FORTSCHRITTSKREIS + BALKEN IM DASHBOARD */
 .current-week-progress-card {
   grid-column: 1 / -1;
   background: var(--card-bg);
@@ -846,6 +975,7 @@ header {
   gap: 14px;
   flex-wrap: wrap;
   box-shadow: var(--shadow);
+  cursor: pointer;
 }
 .cw-ring {
   width: 56px;
@@ -1335,7 +1465,7 @@ td.completed-cell {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  min-width: 235px;
+  min-width: 245px;
   background: var(--card-bg);
   border: 1px solid var(--primary-border);
   border-radius: 10px;
@@ -2244,7 +2374,9 @@ body.iphone-view-mode .select-box {
   width: 100%;
 }
 body.iphone-view-mode .focus-grid,
-body.iphone-view-mode .form-grid {
+body.iphone-view-mode .form-grid,
+body.iphone-view-mode .week-overview-top-grid,
+body.iphone-view-mode .week-overview-modules-grid {
   grid-template-columns: 1fr;
 }
 body.iphone-view-mode .docs-compact-grid {
@@ -2377,28 +2509,28 @@ body.iphone-view-mode .ios-bottom-nav {
   align-items: center;
   gap: 2px;
   color: var(--text-muted);
-  font-size: 0.68rem;
+  font-size: 0.65rem;
   font-weight: 600;
   cursor: pointer;
-  padding: 4px 8px;
+  padding: 4px 5px;
 }
 .ios-nav-item.active {
   color: var(--primary);
 }
 .ios-nav-icon {
-  font-size: 1.15rem;
+  font-size: 1.1rem;
   line-height: 1.1;
 }
 .ios-add-circle {
   background: var(--primary);
   color: #FFFFFF;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 700;
 }
 body.iphone-view-mode.mobile-compact-view tbody tr,
@@ -2501,7 +2633,9 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
     width: 100%;
   }
   .focus-grid,
-  .form-grid {
+  .form-grid,
+  .week-overview-top-grid,
+  .week-overview-modules-grid {
     grid-template-columns: 1fr;
   }
   .docs-compact-grid {
@@ -2645,7 +2779,7 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
     -webkit-backdrop-filter: blur(16px);
     border-top: 1px solid var(--primary-border);
     border-radius: 0;
-    padding: 8px 6px calc(10px + env(safe-area-inset-bottom)) 6px;
+    padding: 8px 4px calc(10px + env(safe-area-inset-bottom)) 4px;
     z-index: 250;
   }
   [data-theme="dark"] .ios-bottom-nav,
@@ -2677,8 +2811,9 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
   thead tr.general-docs-row td:first-child {
     grid-column: 1 / -1 !important;
   }
-  .focus-grid {
-    grid-template-columns: 1.2fr 1fr !important;
+  .focus-grid,
+  .week-overview-top-grid {
+    grid-template-columns: 1.1fr 1.2fr !important;
   }
   .docs-compact-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
