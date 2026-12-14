@@ -1,5 +1,5 @@
 /* =========================================================
-   1. 14 FARBSCHEMATA + MODUL-FARBEN & AUFGABENTYP-NUANCEN
+   1. 14 FARBSCHEMATA + SCHEMAPASSENDE MODUL-FARBEN & TYP-NUANCEN
    ========================================================= */
 :root,
 [data-theme="rose"] {
@@ -27,10 +27,10 @@
   --sticky-header-offset: 66px;
 
   --mod-1: #C66A7A;
-  --mod-2: #3A6EA5;
-  --mod-3: #5E8C76;
-  --mod-4: #7E6BC4;
-  --mod-5: #C26D53;
+  --mod-2: #8E3A49;
+  --mod-3: #D98A98;
+  --mod-4: #A85263;
+  --mod-5: #E3A8B2;
 }
 [data-theme="berry"] {
   --primary: #DB2777;
@@ -46,10 +46,10 @@
   --shadow: 0 4px 16px rgba(131, 24, 67, 0.08);
 
   --mod-1: #DB2777;
-  --mod-2: #7C3AED;
-  --mod-3: #0D9488;
-  --mod-4: #2563EB;
-  --mod-5: #EA580C;
+  --mod-2: #9D174D;
+  --mod-3: #EC4899;
+  --mod-4: #BE185D;
+  --mod-5: #F472B6;
 }
 [data-theme="mocha"] {
   --primary: #6E5D56;
@@ -65,10 +65,10 @@
   --shadow: 0 4px 16px rgba(66, 53, 50, 0.08);
 
   --mod-1: #6E5D56;
-  --mod-2: #4F6D7A;
-  --mod-3: #6B8E6E;
-  --mod-4: #8A6B8E;
-  --mod-5: #A67B5B;
+  --mod-2: #423532;
+  --mod-3: #8C786F;
+  --mod-4: #594A44;
+  --mod-5: #A8968D;
 }
 [data-theme="sage"] {
   --primary: #5E8C76;
@@ -84,10 +84,10 @@
   --shadow: 0 4px 16px rgba(46, 82, 66, 0.08);
 
   --mod-1: #5E8C76;
-  --mod-2: #3B7A8C;
-  --mod-3: #8C7A5B;
-  --mod-4: #5C6BC0;
-  --mod-5: #B56576;
+  --mod-2: #2E5242;
+  --mod-3: #7BA691;
+  --mod-4: #446E5A;
+  --mod-5: #9BC2AF;
 }
 [data-theme="ocean"] {
   --primary: #3A6EA5;
@@ -103,10 +103,10 @@
   --shadow: 0 4px 16px rgba(30, 58, 95, 0.08);
 
   --mod-1: #3A6EA5;
-  --mod-2: #2B939A;
-  --mod-3: #6C75B5;
-  --mod-4: #4A8F73;
-  --mod-5: #B86B4B;
+  --mod-2: #1E3A5F;
+  --mod-3: #5B8CC0;
+  --mod-4: #2B5480;
+  --mod-5: #82ACD9;
 }
 [data-theme="lavender"] {
   --primary: #7E6BC4;
@@ -122,10 +122,10 @@
   --shadow: 0 4px 16px rgba(70, 53, 125, 0.08);
 
   --mod-1: #7E6BC4;
-  --mod-2: #4A89B8;
-  --mod-3: #5A9A82;
-  --mod-4: #B5659A;
-  --mod-5: #C27D53;
+  --mod-2: #46357D;
+  --mod-3: #9988D6;
+  --mod-4: #604EA3;
+  --mod-5: #B6A8E8;
 }
 [data-theme="terracotta"] {
   --primary: #C26D53;
@@ -141,10 +141,10 @@
   --shadow: 0 4px 16px rgba(133, 63, 42, 0.08);
 
   --mod-1: #C26D53;
-  --mod-2: #3D7A8A;
-  --mod-3: #5D8A68;
-  --mod-4: #8B6BB1;
-  --mod-5: #B38B3B;
+  --mod-2: #853F2A;
+  --mod-3: #D48972;
+  --mod-4: #A3553D;
+  --mod-5: #E6AC9A;
 }
 [data-theme="nordic"] {
   --primary: #3B7A8C;
@@ -160,10 +160,10 @@
   --shadow: 0 4px 16px rgba(31, 72, 84, 0.08);
 
   --mod-1: #3B7A8C;
-  --mod-2: #5872B8;
-  --mod-3: #4E9478;
-  --mod-4: #9B6AB5;
-  --mod-5: #C47654;
+  --mod-2: #1F4854;
+  --mod-3: #5A96A8;
+  --mod-4: #2C6070;
+  --mod-5: #82B4C4;
 }
 [data-theme="pearl"] {
   --primary: #B57C86;
@@ -179,10 +179,10 @@
   --shadow: 0 4px 16px rgba(107, 68, 76, 0.07);
 
   --mod-1: #B57C86;
-  --mod-2: #5E82A6;
-  --mod-3: #68947E;
-  --mod-4: #8F76B3;
-  --mod-5: #BA845C;
+  --mod-2: #6B444C;
+  --mod-3: #C9969F;
+  --mod-4: #8F5E68;
+  --mod-5: #DEB5BC;
 }
 [data-theme="dark"] {
   --primary: #D97789;
@@ -206,11 +206,11 @@
   --task-bg: #26222B;
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
 
-  --mod-1: #F48FB1;
-  --mod-2: #64B5F6;
-  --mod-3: #81C784;
-  --mod-4: #BA68C8;
-  --mod-5: #FFB74D;
+  --mod-1: #E58C9C;
+  --mod-2: #C2596E;
+  --mod-3: #F2A9B6;
+  --mod-4: #9E3E52;
+  --mod-5: #F7C6CF;
 }
 [data-theme="obsidian"] {
   --primary: #52A788;
@@ -234,11 +234,11 @@
   --task-bg: #1C2B26;
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
 
-  --mod-1: #69F0AE;
-  --mod-2: #4FC3F7;
-  --mod-3: #FFD54F;
-  --mod-4: #CE93D8;
-  --mod-5: #FF8A65;
+  --mod-1: #52A788;
+  --mod-2: #2F7D61;
+  --mod-3: #76C4A8;
+  --mod-4: #1F5C46;
+  --mod-5: #9ED9C3;
 }
 [data-theme="cosmos"] {
   --primary: #5B9BD5;
@@ -262,11 +262,11 @@
   --task-bg: #1B2840;
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
 
-  --mod-1: #60A5FA;
-  --mod-2: #34D399;
-  --mod-3: #F472B6;
-  --mod-4: #A78BFA;
-  --mod-5: #FBBF24;
+  --mod-1: #5B9BD5;
+  --mod-2: #3573AB;
+  --mod-3: #7FB3E3;
+  --mod-4: #245480;
+  --mod-5: #A6CCF0;
 }
 [data-theme="amethyst"] {
   --primary: #9B82F3;
@@ -290,11 +290,11 @@
   --task-bg: #231D34;
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
 
-  --mod-1: #C084FC;
-  --mod-2: #38BDF8;
-  --mod-3: #4ADE80;
-  --mod-4: #FB7185;
-  --mod-5: #FACC15;
+  --mod-1: #9B82F3;
+  --mod-2: #7254D9;
+  --mod-3: #B5A2F7;
+  --mod-4: #5539B8;
+  --mod-5: #CEC1FA;
 }
 [data-theme="espresso"] {
   --primary: #B68F78;
@@ -318,11 +318,11 @@
   --task-bg: #27211E;
   --shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
 
-  --mod-1: #E2B091;
-  --mod-2: #7FB3D5;
-  --mod-3: #82E0AA;
-  --mod-4: #D7BDE2;
-  --mod-5: #F7DC6F;
+  --mod-1: #B68F78;
+  --mod-2: #8C6650;
+  --mod-3: #CCA995;
+  --mod-4: #694937;
+  --mod-5: #E0C4B4;
 }
 
 /* =========================================================
@@ -824,7 +824,7 @@ header {
 }
 
 /* =========================================================
-   6. CONTAINER, STATUS STRIP, POMODORO-RING, DIGITALUHR & WOCHENKREIS
+   6. CONTAINER, STATUS STRIP, GROSSER POMODORO-RING, DIGITALUHR & WOCHENKREIS
    ========================================================= */
 .container {
   max-width: 1440px;
@@ -896,9 +896,9 @@ header {
 .pomodoro-badge {
   background: var(--primary-light);
   color: var(--primary-dark);
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: 20px;
-  font-size: 0.78rem;
+  font-size: 0.86rem;
   font-weight: 700;
 }
 .pomodoro-time {
@@ -915,86 +915,111 @@ header {
   flex-wrap: wrap;
 }
 
-/* POMODORO-STUDIO: RUNDE FÜLLUHR + DIGITALUHR (HH:MM) */
+/* DEUTLICH VERGRÖSSERTES POMODORO-STUDIO + DIGITALUHR (HH:MM) */
 .pomodoro-studio-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 28px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  padding: 26px 28px;
+  margin-bottom: 20px;
 }
 .pomodoro-fill-clock-box {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 22px;
   flex-wrap: wrap;
 }
 .pomodoro-fill-svg {
-  width: 156px;
-  height: 156px;
+  width: 224px;
+  height: 224px;
   flex-shrink: 0;
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.1));
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.14));
 }
 .pomo-ring-track {
   fill: var(--primary-light);
   stroke: var(--primary-border);
-  stroke-width: 12;
+  stroke-width: 14;
 }
 .pomo-ring-fill {
   fill: none;
   stroke: var(--primary);
-  stroke-width: 12;
+  stroke-width: 14;
   stroke-linecap: round;
   transform: rotate(-90deg);
   transform-origin: 80px 80px;
   transition: stroke-dashoffset 0.35s ease;
 }
 .pomo-ring-countdown {
-  font-size: 24px;
+  font-size: 27px;
   font-weight: 800;
   fill: var(--primary-dark);
 }
 .pomo-ring-sub {
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 700;
   fill: var(--text-muted);
 }
 .digital-hm-box {
   background: var(--primary-light);
   border: 1px solid var(--primary-border);
-  border-radius: 12px;
-  padding: 10px 14px;
+  border-radius: 14px;
+  padding: 14px 18px;
   text-align: center;
-  min-width: 112px;
+  min-width: 132px;
 }
 .digital-hm-label {
-  font-size: 0.7rem;
+  font-size: 0.78rem;
   font-weight: 700;
   color: var(--text-muted);
   display: block;
 }
 .digital-hm-value {
   font-variant-numeric: tabular-nums;
-  font-size: 1.45rem;
+  font-size: 1.85rem;
   font-weight: 800;
   color: var(--primary-dark);
 }
 .pomodoro-studio-controls {
   flex: 1;
-  min-width: 240px;
+  min-width: 280px;
   display: flex;
   flex-direction: column;
+  gap: 14px;
+}
+.pomodoro-studio-headline-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+.pomodoro-studio-big-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 2.75rem;
+  font-weight: 900;
+  color: var(--primary-dark);
+  line-height: 1;
 }
 .pomodoro-studio-task {
-  font-size: 0.84rem;
+  font-size: 0.95rem;
   font-weight: 700;
   color: var(--primary-dark);
   background: var(--primary-light);
   border: 1px solid var(--primary-border);
-  border-radius: 8px;
-  padding: 7px 10px;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.pomodoro-studio-main-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pomodoro-studio-main-btns .btn-xl {
+  padding: 12px 20px;
+  font-size: 1rem;
+  font-weight: 700;
 }
 
 /* WOCHEN-KREISSTATISTIK (LINKS) & AUFGABEN-VERHÄLTNISSE (RECHTS) */
@@ -1019,18 +1044,18 @@ header {
   gap: 12px;
 }
 .week-donut-svg {
-  width: 176px;
-  height: 176px;
+  width: 192px;
+  height: 192px;
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.08));
 }
 .week-donut-center-pct {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 800;
   fill: var(--primary-dark);
 }
 .week-donut-center-sub {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   fill: var(--text-muted);
 }
 .week-type-nuance-legend {
@@ -1039,7 +1064,7 @@ header {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   text-align: left;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
 }
 .week-type-nuance-item {
   display: flex;
@@ -1049,13 +1074,8 @@ header {
   background: var(--primary-light);
   border: 1px solid var(--primary-border);
   border-radius: 7px;
-  padding: 5px 8px;
+  padding: 6px 9px;
   font-weight: 600;
-}
-.ratio-legend-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .ratio-legend-row {
   display: flex;
@@ -1079,7 +1099,7 @@ header {
 }
 .subtask-ratio-track {
   width: 100%;
-  height: 7px;
+  height: 8px;
   border-radius: 999px;
   background: var(--primary-border);
   overflow: hidden;

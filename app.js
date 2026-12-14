@@ -124,7 +124,7 @@ function cycleDevicePreviewMode() {
 }
 
 /* =========================================================
-   MODULFARBEN & AUFGABENTYP-NUANCEN
+   MODULFARBEN (JE FARBSCHEMA) & AUFGABENTYP-NUANCEN
    ========================================================= */
 function getModuleBaseColor(modIndex) {
   const varName = `--mod-${(modIndex % 5) + 1}`;
@@ -609,7 +609,7 @@ function updatePomodoroUI() {
 
   const circleEl = document.getElementById('pomodoroFillCircle');
   if (circleEl) {
-    const radius = 68;
+    const radius = 66;
     const circumference = 2 * Math.PI * radius;
     circleEl.style.strokeDasharray = circumference.toFixed(2);
     circleEl.style.strokeDashoffset = (circumference * (1 - fillRatio)).toFixed(2);
@@ -626,10 +626,12 @@ function updatePomodoroUI() {
   if (btn) btn.textContent = btnText;
 
   const stDisp = document.getElementById('studioPomoCountdown');
+  const stBig = document.getElementById('studioPomoBigDigital');
   const stStatus = document.getElementById('studioPomoModeBadge');
   const stBtn = document.getElementById('studioPomoStartPauseBtn');
   const stTaskLbl = document.getElementById('studioPomoLinkedTask');
   if (stDisp) stDisp.textContent = timeFormatted;
+  if (stBig) stBig.textContent = timeFormatted;
   if (stStatus) stStatus.textContent = modeText;
   if (stBtn) stBtn.textContent = btnText;
   if (stTaskLbl) stTaskLbl.textContent = linkedText;
@@ -648,7 +650,7 @@ function updatePomodoroUI() {
 }
 
 /* =========================================================
-   ZEITERFASSUNGS-SEITE: WOCHENKREIS (LINKS) & AUFGABEN-VERHÄLTNISSE (RECHTS)
+   ZEITERFASSUNGS-SEITE: WOCHENKREIS (GEBRAUCHTE ZEIT) & AUFGABEN-VERHÄLTNISSE
    ========================================================= */
 function populateTimeWeekDropdown() {
   const select = document.getElementById('timeWeekSelect');
@@ -761,44 +763,32 @@ function renderTimeStudioView() {
     };
   });
 
-  const pctDone = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
   const weekOneLine = week.weekLabel.replace(/\n/g, ' ');
 
-  // 1. Kreisstatistik der gesamten Woche (links): Module mit eigenen Farben + Aufgabentyp-Nuancen
+  // 1. Kreisübersicht der gesamten Woche (links): richtet sich ausschließlich nach der gebrauchten Zeit der Aufgaben
   const ringCard = document.getElementById('timeStudioWeekRingCard');
   if (ringCard) {
-    const segments = [];
+    const timeSegments = [];
     if (totalWeekSec > 0) {
       moduleBreakdown.forEach(m => {
         ['vorlesung', 'uebung', 'testat', 'sonstige'].forEach(tKey => {
           const val = m.typeTotals[tKey] || 0;
           if (val > 0) {
-            segments.push({
+            timeSegments.push({
               label: `${m.shortName} · ${getTaskTypeNuanceLabel(tKey)}`,
-              weight: val,
+              sec: val,
               color: getNuancedTaskColor(m.color, tKey)
             });
           }
         });
       });
-    } else {
-      moduleBreakdown.forEach(m => {
-        if (m.taskCount > 0) {
-          segments.push({
-            label: `${m.shortName} (${m.taskCount})`,
-            weight: m.taskCount,
-            color: m.color
-          });
-        }
-      });
     }
 
-    const segSum = segments.reduce((acc, s) => acc + s.weight, 0);
     let currentAngle = 0;
     let pathsHtml = '';
-    if (segSum > 0) {
-      segments.forEach(seg => {
-        const sweep = (seg.weight / segSum) * 360;
+    if (totalWeekSec > 0 && timeSegments.length > 0) {
+      timeSegments.forEach(seg => {
+        const sweep = (seg.sec / totalWeekSec) * 360;
         const endAngle = currentAngle + sweep;
         if (sweep >= 359.9) {
           pathsHtml += `<circle cx="90" cy="90" r="71" fill="none" stroke="${seg.color}" stroke-width="24"></circle>`;
@@ -812,7 +802,7 @@ function renderTimeStudioView() {
     }
 
     const legendHtml = moduleBreakdown.map(m => {
-      const share = totalWeekSec > 0 ? Math.round((m.sec / totalWeekSec) * 100) : 0;
+      const timeShare = totalWeekSec > 0 ? Math.round((m.sec / totalWeekSec) * 100) : 0;
       const vorColor = getNuancedTaskColor(m.color, 'vorlesung');
       const uebColor = getNuancedTaskColor(m.color, 'uebung');
       const tstColor = getNuancedTaskColor(m.color, 'testat');
@@ -821,7 +811,7 @@ function renderTimeStudioView() {
           <span style="display:inline-flex; align-items:center; gap:5px;">
             <i class="ratio-swatch" style="background:${m.color};"></i>
             <strong>${escapeHtml(m.shortName)}</strong>
-            <span style="color:var(--text-muted);">${share}%</span>
+            <span style="color:var(--text-muted);">${timeShare}% (${formatDurationHM(m.sec)})</span>
           </span>
           <span style="display:inline-flex; align-items:center; gap:3px;" title="Nuancen: Vorlesung / Übung / Testat">
             <i class="ratio-swatch" style="background:${vorColor}; width:8px; height:8px;"></i>
@@ -834,15 +824,15 @@ function renderTimeStudioView() {
 
     ringCard.innerHTML = `
       <div style="font-weight:800; color:var(--primary-dark); font-size:0.95rem;">
-        ${escapeHtml(weekOneLine)}
+        ${escapeHtml(weekOneLine)} · Zeitverteilung
       </div>
-      <svg class="week-donut-svg" viewBox="0 0 180 180" aria-label="Wochen-Kreisstatistik nach Modulen und Aufgabentypen">
+      <svg class="week-donut-svg" viewBox="0 0 180 180" aria-label="Wochen-Kreisstatistik nach gebrauchten Zeiten">
         ${pathsHtml}
-        <text x="90" y="85" text-anchor="middle" class="week-donut-center-pct">${pctDone}%</text>
-        <text x="90" y="104" text-anchor="middle" class="week-donut-center-sub">${completedTasks}/${totalTasks} erledigt</text>
+        <text x="90" y="85" text-anchor="middle" class="week-donut-center-pct">${totalWeekSec > 0 ? '100%' : '0%'}</text>
+        <text x="90" y="104" text-anchor="middle" class="week-donut-center-sub">${formatDurationHM(totalWeekSec)}</text>
       </svg>
-      <div style="font-size:0.78rem; font-weight:700; color:var(--primary-dark);">
-        ⏱️ Wochenzeit: ${formatDurationHM(totalWeekSec)}
+      <div style="font-size:0.76rem; color:var(--text-muted);">
+        Segmente basieren auf erfasster Zeit je Modul &amp; Aufgabentyp
       </div>
       <div class="week-type-nuance-legend">${legendHtml}</div>
     `;
@@ -876,7 +866,7 @@ function renderTimeStudioView() {
       }).join('');
 
       return `
-        <div style="padding:10px 12px; border:1px solid var(--primary-border); border-radius:9px; background:var(--primary-light); margin-bottom:10px;">
+        <div style="padding:10px 12px; border:1px solid var(--primary-border); border-radius:9px; background:var(--primary-light); margin-bottom:10px; border-left:4px solid ${m.color};">
           <div style="display:flex; justify-content:space-between; font-size:0.83rem; font-weight:800; color:var(--primary-dark);">
             <span>${escapeHtml(m.shortName)}</span>
             <span>Fachsumme: ${formatDurationHM(m.sec)}</span>

@@ -64,7 +64,7 @@
           <span>💻</span> <span>iPad-Variante aktivieren</span>
         </button>
         <button class="drawer-item" onclick="setDevicePreviewMode('desktop'); closeSideDrawer();">
-          <span>🖥️</span> <span>Standard-Ansicht aktivieren</span>
+          <span>🖥️</span> <span>Desktop-Ansicht aktivieren</span>
         </button>
         <button class="drawer-item" onclick="toggleMobileLayoutStyle(); closeSideDrawer();">
           <span>📐</span> <span id="drawerMobileLayoutLabel">Handy-Ansicht: Kompakt ⇄ Liste</span>
@@ -243,7 +243,7 @@
         </table>
       </div>
 
-      <!-- EIGENE SEITE: ZEITERFASSUNG, RUNDE POMODORO-FÜLLUHR, DIGITALUHR (HH:MM), WOCHENKREIS & AUFGABEN-VERHÄLTNISSE -->
+      <!-- EIGENE SEITE: GROSSER POMODORO-FÜLLRING, DIGITALUHR (HH:MM), WOCHENKREIS (ZEIT) & AUFGABEN-VERHÄLTNISSE -->
       <div id="viewTime" class="hidden">
         <div class="focus-toolbar no-print">
           <label for="timeWeekSelect" class="focus-label">Woche auswählen:</label>
@@ -252,14 +252,14 @@
           <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllWeekTimes()">↺ Zeiten dieser Woche auf 0</button>
         </div>
 
-        <!-- POMODORO-KARTE MIT RUNDER FÜLLUHR & DIGITALER HH:MM-ANZEIGE -->
+        <!-- GROSSER POMODORO-TIMER MIT FÜLLRING & DIGITALER HH:MM-ANZEIGE -->
         <div class="panel pomodoro-studio-card">
           <div class="pomodoro-fill-clock-box">
             <svg id="pomodoroFillSvg" class="pomodoro-fill-svg" viewBox="0 0 160 160" aria-label="Pomodoro Fülluhr">
-              <circle cx="80" cy="80" r="68" class="pomo-ring-track"></circle>
-              <circle id="pomodoroFillCircle" cx="80" cy="80" r="68" class="pomo-ring-fill"></circle>
-              <text x="80" y="76" text-anchor="middle" class="pomo-ring-countdown" id="studioPomoCountdown">25:00</text>
-              <text x="80" y="94" text-anchor="middle" class="pomo-ring-sub" id="studioPomoFillPctLabel">0% gefüllt</text>
+              <circle cx="80" cy="80" r="66" class="pomo-ring-track"></circle>
+              <circle id="pomodoroFillCircle" cx="80" cy="80" r="66" class="pomo-ring-fill"></circle>
+              <text x="80" y="75" text-anchor="middle" class="pomo-ring-countdown" id="studioPomoCountdown">25:00</text>
+              <text x="80" y="95" text-anchor="middle" class="pomo-ring-sub" id="studioPomoFillPctLabel">0% gefüllt</text>
             </svg>
 
             <div class="digital-hm-box">
@@ -269,8 +269,9 @@
           </div>
 
           <div class="pomodoro-studio-controls">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="pomodoro-studio-headline-row">
               <span class="pomodoro-badge" id="studioPomoModeBadge">🎯 Fokus-Phase</span>
+              <span class="pomodoro-studio-big-time" id="studioPomoBigDigital">25:00</span>
               <select id="studioPomoPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
                 <option value="25_5">25 / 5 Min. (Klassisch)</option>
                 <option value="50_10">50 / 10 Min. (Deep Work)</option>
@@ -285,17 +286,17 @@
               <option value="">– Aufgabe für Pomodoro &amp; Zeiterfassung wählen –</option>
             </select>
 
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
-              <button type="button" class="btn btn-outline" onclick="resetPomodoroTimer()">↺ Reset</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
-              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('longBreak')">🌿 Lang</button>
+            <div class="pomodoro-studio-main-btns">
+              <button type="button" class="btn btn-primary btn-xl" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
+              <button type="button" class="btn btn-outline btn-xl" onclick="resetPomodoroTimer()">↺ Reset</button>
+              <button type="button" class="btn btn-outline" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
+              <button type="button" class="btn btn-outline" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
+              <button type="button" class="btn btn-outline" onclick="setPomodoroMode('longBreak')">🌿 Lang</button>
             </div>
           </div>
         </div>
 
-        <!-- LINKS: WOCHEN-KREISSTATISTIK (MODULE & AUFGABENTYP-NUANCEN) — RECHTS: VERHÄLTNISSE DER AUFGABEN IM MODUL -->
+        <!-- LINKS: WOCHEN-KREISSTATISTIK (GEBRAUCHTE ZEIT NACH MODUL & TYP-NUANCE) — RECHTS: VERHÄLTNISSE DER AUFGABEN -->
         <div class="ratios-grid">
           <div class="panel week-ring-panel" id="timeStudioWeekRingCard"></div>
           <div class="panel">
