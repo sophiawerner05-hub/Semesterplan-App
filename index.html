@@ -44,10 +44,7 @@
           <span>📊</span> <span>Semesterplan (Tabelle)</span>
         </button>
         <button class="drawer-item" id="drawerTabTime" onclick="switchTab('time'); closeSideDrawer();">
-          <span>⏱️</span> <span>Zeiterfassung, Uhr &amp; Pomodoro</span>
-        </button>
-        <button class="drawer-item" id="drawerTabWeek" onclick="switchTab('week'); closeSideDrawer();">
-          <span>🗓️</span> <span>Wochenübersicht</span>
+          <span>⏱️</span> <span>Zeiterfassung, Zeigeruhr &amp; Pomodoro</span>
         </button>
         <button class="drawer-item" id="drawerTabFocus" onclick="switchTab('focus'); closeSideDrawer();">
           <span>🎯</span> <span>Wochen-Fokus &amp; Rückstände</span>
@@ -177,7 +174,7 @@
         </div>
       </div>
 
-      <!-- KOMPAKTE GLOBAL-POMODORO-LEISTE -->
+      <!-- KOMPAKTE POMODORO-LEISTE -->
       <div class="pomodoro-bar no-print" id="pomodoroTimerBar">
         <div class="pomodoro-left">
           <span class="pomodoro-badge" id="pomodoroStatusLabel">🎯 Fokus-Phase</span>
@@ -209,7 +206,6 @@
         <div class="tabs">
           <button class="tab-btn active" id="tabBtnTable" onclick="switchTab('table')">📊 Semesterplan</button>
           <button class="tab-btn" id="tabBtnTime" onclick="switchTab('time')">⏱️ Zeiterfassung &amp; Pomodoro</button>
-          <button class="tab-btn" id="tabBtnWeek" onclick="switchTab('week')">🗓️ Wochenübersicht</button>
           <button class="tab-btn" id="tabBtnFocus" onclick="switchTab('focus')">🎯 Wochen-Fokus &amp; Rückstände</button>
           <button class="tab-btn" id="tabBtnDocs" onclick="switchTab('docs')">📁 Modul-Dokumente</button>
           <button class="tab-btn" id="tabBtnEmail" onclick="switchTab('email')">📧 E-Mail-Briefing</button>
@@ -235,20 +231,20 @@
         </table>
       </div>
 
-      <!-- EIGENE SEITE: ZEITERFASSUNG, GROSSE ZEIGERUHR, POMODORO & VERHÄLTNIS-BALKEN -->
+      <!-- EIGENE SEITE: ZEITERFASSUNG, GROSSE ZEIGERUHR, POMODORO, KREISSTATISTIK & VERHÄLTNIS-BALKEN -->
       <div id="viewTime" class="hidden">
         <div class="focus-toolbar no-print">
-          <label for="timeWeekSelect" class="focus-label">Woche für Zeiterfassung &amp; Verhältnisse:</label>
+          <label for="timeWeekSelect" class="focus-label">Woche auswählen:</label>
           <select id="timeWeekSelect" class="select-box" onchange="renderTimeStudioView()"></select>
           <button type="button" class="btn btn-outline btn-sm" onclick="selectCurrentWeekInTimeStudio()">📍 Momentane Woche</button>
           <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllWeekTimes()">↺ Zeiten dieser Woche auf 0</button>
         </div>
 
-        <!-- TOP-GRID: GROSSE ANALOGE ZEIGERUHR + POMODORO STEUERUNG RECHTS WOCHENFORTSCHRITT -->
+        <!-- TOP-GRID: GROSSE RUNDE ZEIGERUHR + POMODORO RECHTS WOCHEN-KREISSTATISTIK -->
         <div class="time-studio-top-grid">
           <div class="panel analog-pomodoro-card">
             <div class="analog-clock-stage">
-              <svg id="analogClockSvg" class="analog-clock-svg" viewBox="0 0 200 200" aria-label="Analoge Uhr">
+              <svg id="analogClockSvg" class="analog-clock-svg" viewBox="0 0 200 200" aria-label="Runde Zeigeruhr">
                 <circle cx="100" cy="100" r="92" class="clock-face-circle"></circle>
                 <circle cx="100" cy="100" r="82" class="clock-inner-ring"></circle>
                 <g id="clockTicksLayer"></g>
@@ -318,62 +314,6 @@
             <span id="timeStudioTasksCountBadge" class="focus-progress-badge"></span>
           </h2>
           <div id="timeStudioTasksContainer" class="week-overview-modules-grid"></div>
-        </div>
-      </div>
-
-      <!-- TAB: WOCHENÜBERSICHT MIT WOCHEN-FORTSCHRITTSRING, UHR + POMODORO & EINZELNEN AUFGABEN-TIMERN -->
-      <div id="viewWeek" class="hidden">
-        <div class="focus-toolbar no-print">
-          <label for="weekOverviewSelect" class="focus-label">Woche auswählen:</label>
-          <select id="weekOverviewSelect" class="select-box" onchange="renderWeekOverview()"></select>
-          <button type="button" class="btn btn-outline btn-sm" onclick="selectCurrentWeekInOverview()">📍 Aktuelle Kalenderwoche</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="openTaskModal(parseInt(document.getElementById('weekOverviewSelect').value, 10))">➕ Aufgabe in dieser Woche</button>
-        </div>
-
-        <div class="week-overview-top-grid">
-          <div class="panel week-ring-panel" id="weekOverviewRingContainer"></div>
-
-          <div class="panel week-pomodoro-panel">
-            <div class="week-clock-header">
-              <div>
-                <span class="week-clock-label">🕒 Aktuelle Uhrzeit</span>
-                <div class="week-live-clock" id="weekOverviewLiveClock">--:--:--</div>
-              </div>
-              <span class="pomodoro-badge" id="weekPomoStatusBadge">🎯 Fokus-Phase</span>
-            </div>
-
-            <div class="week-pomo-center">
-              <div class="week-pomo-countdown" id="weekPomoCountdown">25:00</div>
-              <div class="week-pomo-linked-task" id="weekPomoLinkedTaskLabel">Keine Aufgabe aktiv ausgewählt</div>
-            </div>
-
-            <div class="week-pomo-settings-row">
-              <select id="weekPomoPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
-                <option value="25_5">25 / 5 Min. (Klassisch)</option>
-                <option value="50_10">50 / 10 Min. (Deep Work)</option>
-                <option value="15_3">15 / 3 Min. (Kurz-Sprint)</option>
-                <option value="45_15">45 / 15 Min. (Intensiv)</option>
-              </select>
-              <div class="week-pomo-mode-btns">
-                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Kurz-Pause</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('longBreak')">🌿 Lange Pause</button>
-              </div>
-            </div>
-
-            <div class="week-pomo-action-btns">
-              <button type="button" class="btn btn-primary" id="weekPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
-              <button type="button" class="btn btn-outline" onclick="resetPomodoroTimer()">↺ Zurücksetzen</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel" style="margin-top: 16px;">
-          <h2>
-            <span id="weekOverviewTasksHeading">📋 Aufgaben dieser Woche</span>
-            <span id="weekOverviewTasksSub" class="focus-progress-badge"></span>
-          </h2>
-          <div id="weekOverviewTasksContainer" class="week-overview-modules-grid"></div>
         </div>
       </div>
 
@@ -474,9 +414,9 @@
         <span class="ios-nav-icon ios-add-circle">＋</span>
         <span class="ios-nav-label">Neu</span>
       </button>
-      <button class="ios-nav-item" id="iosTabWeek" onclick="switchTab('week')">
-        <span class="ios-nav-icon">🗓️</span>
-        <span class="ios-nav-label">Woche</span>
+      <button class="ios-nav-item" id="iosTabFocus" onclick="switchTab('focus')">
+        <span class="ios-nav-icon">🎯</span>
+        <span class="ios-nav-label">Fokus</span>
       </button>
       <button class="ios-nav-item" id="iosTabDocs" onclick="switchTab('docs')">
         <span class="ios-nav-icon">📁</span>

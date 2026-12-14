@@ -1,7 +1,7 @@
 /* =========================================================
    UNTERPROGRAMM 6: HAUPTSTEUERUNG, DAUERHAFTES AUFGABEN-LÖSCHEN,
    WIEDERHERSTELLEN, ZEITERFASSUNG, ZEIGERUHR, POMODORO,
-   VERHÄLTNIS-BALKEN, DRAG & DROP, E-MAIL & PDF (app.js)
+   KREISSTATISTIK & VERHÄLTNIS-BALKEN (app.js)
    ========================================================= */
 var draggedTaskInfo = null;
 var searchDebounceTimer = null;
@@ -15,15 +15,6 @@ const POMODORO_PRESETS = {
   '15_3':  { label: '15 / 3 Min. (Kurz-Sprint)', focusMin: 15, shortMin: 3,  longMin: 10 },
   '45_15': { label: '45 / 15 Min. (Intensiv)',   focusMin: 45, shortMin: 15, longMin: 25 }
 };
-
-const MODULE_RATIO_COLORS = [
-  '#C66A7A',
-  '#3A6EA5',
-  '#5E8C76',
-  '#7E6BC4',
-  '#C26D53',
-  '#3B7A8C'
-];
 
 var pomodoroState = {
   mode: 'focus',
@@ -49,12 +40,10 @@ async function initApp() {
     }
 
     populateFocusWeekDropdown();
-    populateWeekOverviewDropdown();
     populateTimeWeekDropdown();
     populateDocsFilterDropdowns();
 
     selectCurrentCalendarWeek(false);
-    selectCurrentWeekInOverview(false);
     selectCurrentWeekInTimeStudio(false);
 
     populatePomodoroTaskDropdown();
@@ -97,7 +86,49 @@ function debouncedRenderAll() {
 }
 
 /* =========================================================
-   ANALOGE ZEIGERUHR, ZEITERFASSUNG, BEARBEITEN & POMODORO-TIMER
+   MODULFARBEN & AUFGABENTYP-NUANCEN
+   ========================================================= */
+function getModuleBaseColor(modIndex) {
+  const varName = `--mod-${(modIndex % 5) + 1}`;
+  const val = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  return val || '#C66A7A';
+}
+
+function classifyTaskType(taskText) {
+  const t = String(taskText || '').toLowerCase();
+  if (/(testat|selfassessment|praktikum|klausur)/i.test(t)) return 'testat';
+  if (/(übung|\büb\b|hörsaalübung|\bhsü\b|aufgabensammlung)/i.test(t)) return 'uebung';
+  if (/(vorlesung|\bv\d+|\ble\s*\d+|\b2-\d{2})/i.test(t)) return 'vorlesung';
+  return 'sonstige';
+}
+
+function getTaskTypeNuanceLabel(typeKey) {
+  if (typeKey === 'vorlesung') return 'Vorlesung';
+  if (typeKey === 'uebung') return 'Übung / HSÜ';
+  if (typeKey === 'testat') return 'Testat / Test';
+  return 'Sonstige';
+}
+
+function adjustHexColor(hex, percent) {
+  const clean = String(hex || '').replace('#', '');
+  if (clean.length !== 6) return hex || '#C66A7A';
+  const num = parseInt(clean, 16);
+  const amt = Math.round(2.55 * percent);
+  const r = Math.min(255, Math.max(0, (num >> 16) + amt));
+  const g = Math.min(255, Math.max(0, ((num >> 8) & 0x00FF) + amt));
+  const b = Math.min(255, Math.max(0, (num & 0x0000FF) + amt));
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+function getNuancedTaskColor(baseHex, typeKey) {
+  if (typeKey === 'vorlesung') return baseHex;
+  if (typeKey === 'uebung') return adjustHexColor(baseHex, 24);
+  if (typeKey === 'testat') return adjustHexColor(baseHex, -22);
+  return adjustHexColor(baseHex, 42);
+}
+
+/* =========================================================
+   RUNDE ZEIGERUHR, ZEITERFASSUNG, BEARBEITEN & POMODORO-TIMER
    ========================================================= */
 function buildAnalogClockTicks() {
   const layer = document.getElementById('clockTicksLayer');
@@ -107,7 +138,7 @@ function buildAnalogClockTicks() {
     const angleRad = (i * 6 - 90) * (Math.PI / 180);
     const isHour = i % 5 === 0;
     const rOuter = 78;
-    const rInner = isHour ? 66 : 72;
+    const rInner = isHour ? 65 : 72;
     const x1 = (100 + rInner * Math.cos(angleRad)).toFixed(2);
     const y1 = (100 + rInner * Math.sin(angleRad)).toFixed(2);
     const x2 = (100 + rOuter * Math.cos(angleRad)).toFixed(2);
@@ -140,9 +171,7 @@ function updateLiveClockDisplay() {
   const secs = now.getSeconds();
   const timeStr = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
-  const wkClock = document.getElementById('weekOverviewLiveClock');
   const stClock = document.getElementById('timeStudioDigitalClock');
-  if (wkClock) wkClock.textContent = timeStr;
   if (stClock) stClock.textContent = timeStr;
 
   const secAngle = secs * 6;
@@ -159,7 +188,7 @@ function startTaskTimerTicker() {
   updateLiveClockDisplay();
   taskTimerTickerId = setInterval(() => {
     updateLiveClockDisplay();
-    if (activeTaskTimer && (currentTab === 'table' || currentTab === 'week' || currentTab === 'time')) {
+    if (activeTaskTimer && (currentTab === 'table' || currentTab === 'time' || currentTab === 'focus')) {
       renderAll();
     }
   }, 1000);
@@ -479,7 +508,7 @@ function setPomodoroPreset(presetKey) {
   pomodoroState.presetKey = presetKey;
   pomodoroState.mode = 'focus';
   pomodoroState.remainingSec = POMODORO_PRESETS[presetKey].focusMin * 60;
-  ['pomodoroPresetSelect', 'weekPomoPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
+  ['pomodoroPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = presetKey;
   });
@@ -583,15 +612,6 @@ function updatePomodoroUI() {
   if (status) status.textContent = modeText;
   if (btn) btn.textContent = btnText;
 
-  const wkDisp = document.getElementById('weekPomoCountdown');
-  const wkStatus = document.getElementById('weekPomoStatusBadge');
-  const wkBtn = document.getElementById('weekPomoStartPauseBtn');
-  const wkTaskLbl = document.getElementById('weekPomoLinkedTaskLabel');
-  if (wkDisp) wkDisp.textContent = timeFormatted;
-  if (wkStatus) wkStatus.textContent = modeText;
-  if (wkBtn) wkBtn.textContent = btnText;
-  if (wkTaskLbl) wkTaskLbl.textContent = linkedText;
-
   const stDisp = document.getElementById('studioPomoCountdown');
   const stStatus = document.getElementById('studioPomoModeBadge');
   const stBtn = document.getElementById('studioPomoStartPauseBtn');
@@ -601,7 +621,7 @@ function updatePomodoroUI() {
   if (stBtn) stBtn.textContent = btnText;
   if (stTaskLbl) stTaskLbl.textContent = linkedText;
 
-  ['pomodoroPresetSelect', 'weekPomoPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
+  ['pomodoroPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
     const el = document.getElementById(id);
     if (el && el.value !== pomodoroState.presetKey) el.value = pomodoroState.presetKey;
   });
@@ -615,7 +635,7 @@ function updatePomodoroUI() {
 }
 
 /* =========================================================
-   NEUE SEITE: ZEITERFASSUNG, GROSSE ZEIGERUHR & VERHÄLTNIS-BALKEN
+   ZEITERFASSUNGS-SEITE: KREISSTATISTIK (MODULFARBEN & TYP-NUANCEN) & VERHÄLTNIS-BALKEN
    ========================================================= */
 function populateTimeWeekDropdown() {
   const select = document.getElementById('timeWeekSelect');
@@ -641,6 +661,30 @@ function selectCurrentWeekInTimeStudio(rerender = true) {
   }
 }
 
+function polarToCartesian(cx, cy, r, angleDeg) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad)
+  };
+}
+
+function buildDonutArcPath(cx, cy, rOuter, rInner, startDeg, endDeg) {
+  const startOuter = polarToCartesian(cx, cy, rOuter, endDeg);
+  const endOuter = polarToCartesian(cx, cy, rOuter, startDeg);
+  const startInner = polarToCartesian(cx, cy, rInner, endDeg);
+  const endInner = polarToCartesian(cx, cy, rInner, startDeg);
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
+
+  return [
+    `M ${startOuter.x.toFixed(2)} ${startOuter.y.toFixed(2)}`,
+    `A ${rOuter} ${rOuter} 0 ${largeArc} 0 ${endOuter.x.toFixed(2)} ${endOuter.y.toFixed(2)}`,
+    `L ${endInner.x.toFixed(2)} ${endInner.y.toFixed(2)}`,
+    `A ${rInner} ${rInner} 0 ${largeArc} 1 ${startInner.x.toFixed(2)} ${startInner.y.toFixed(2)}`,
+    'Z'
+  ].join(' ');
+}
+
 function renderTimeStudioView() {
   const select = document.getElementById('timeWeekSelect');
   if (!select || !appState?.weeks) return;
@@ -651,6 +695,7 @@ function renderTimeStudioView() {
   const week = appState.weeks[selIdx];
   if (!week) return;
 
+  buildAnalogClockTicks();
   updateLiveClockDisplay();
   updatePomodoroUI();
 
@@ -660,8 +705,17 @@ function renderTimeStudioView() {
 
   const moduleBreakdown = appState.modules.map((mod, mIdx) => {
     const items = week.cells?.[mod.shortName] || [];
+    const baseColor = getModuleBaseColor(mIdx);
     let modSec = 0;
     let modDone = 0;
+
+    const typeTotals = {
+      vorlesung: 0,
+      uebung: 0,
+      testat: 0,
+      sonstige: 0
+    };
+
     const taskEntries = items.map((item, idx) => {
       totalTasks++;
       if (item.done) {
@@ -671,18 +725,23 @@ function renderTimeStudioView() {
       const sec = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
       modSec += sec;
       totalWeekSec += sec;
+      const cleanText = stripModuleBracketsFromText(item.text, mod.shortName);
+      const tKey = classifyTaskType(cleanText);
+      typeTotals[tKey] += sec;
       return {
         item,
         idx,
         sec,
-        cleanText: stripModuleBracketsFromText(item.text, mod.shortName)
+        cleanText,
+        typeKey: tKey
       };
     });
 
     return {
       shortName: mod.shortName,
       fullName: mod.fullName,
-      color: MODULE_RATIO_COLORS[mIdx % MODULE_RATIO_COLORS.length],
+      color: baseColor,
+      typeTotals,
       sec: modSec,
       taskCount: items.length,
       doneCount: modDone,
@@ -693,27 +752,82 @@ function renderTimeStudioView() {
   const pctDone = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
   const weekOneLine = week.weekLabel.replace(/\n/g, ' ');
 
-  // 1. Wochen-Fortschrittsring rechts oben
+  // 1. Kreisstatistik der gewählten Woche: Module mit eigenen Farben & Nuancen je Aufgabentyp
   const ringCard = document.getElementById('timeStudioWeekRingCard');
   if (ringCard) {
+    const segments = [];
+    if (totalWeekSec > 0) {
+      moduleBreakdown.forEach(m => {
+        ['vorlesung', 'uebung', 'testat', 'sonstige'].forEach(tKey => {
+          const val = m.typeTotals[tKey] || 0;
+          if (val > 0) {
+            segments.push({
+              label: `${m.shortName} · ${getTaskTypeNuanceLabel(tKey)}`,
+              sec: val,
+              color: getNuancedTaskColor(m.color, tKey)
+            });
+          }
+        });
+      });
+    } else if (totalTasks > 0) {
+      moduleBreakdown.forEach(m => {
+        if (m.taskCount > 0) {
+          segments.push({
+            label: `${m.shortName} (${m.taskCount} Aufgaben)`,
+            sec: m.taskCount,
+            color: m.color
+          });
+        }
+      });
+    }
+
+    const segSum = segments.reduce((acc, s) => acc + s.sec, 0);
+    let currentAngle = 0;
+    let pathsHtml = '';
+    if (segSum > 0) {
+      segments.forEach(seg => {
+        const sweep = (seg.sec / segSum) * 360;
+        const endAngle = currentAngle + sweep;
+        if (sweep >= 359.9) {
+          pathsHtml += `<circle cx="80" cy="80" r="64" fill="none" stroke="${seg.color}" stroke-width="22"></circle>`;
+        } else {
+          pathsHtml += `<path d="${buildDonutArcPath(80, 80, 75, 53, currentAngle, endAngle)}" fill="${seg.color}"></path>`;
+        }
+        currentAngle = endAngle;
+      });
+    } else {
+      pathsHtml = `<circle cx="80" cy="80" r="64" fill="none" stroke="var(--primary-border)" stroke-width="22"></circle>`;
+    }
+
+    const nuanceLegendHtml = moduleBreakdown.map(m => {
+      const vorColor = getNuancedTaskColor(m.color, 'vorlesung');
+      const uebColor = getNuancedTaskColor(m.color, 'uebung');
+      const tstColor = getNuancedTaskColor(m.color, 'testat');
+      return `
+        <div class="week-type-nuance-item">
+          <span>${escapeHtml(m.shortName)}</span>
+          <span style="display:inline-flex; align-items:center; gap:4px;" title="Vorlesung / Übung / Testat">
+            <i class="ratio-swatch" style="background:${vorColor}; width:9px; height:9px;"></i>
+            <i class="ratio-swatch" style="background:${uebColor}; width:9px; height:9px;"></i>
+            <i class="ratio-swatch" style="background:${tstColor}; width:9px; height:9px;"></i>
+          </span>
+        </div>
+      `;
+    }).join('');
+
     ringCard.innerHTML = `
       <div style="font-weight:800; color:var(--primary-dark); font-size:0.95rem;">
         ${escapeHtml(weekOneLine)}
       </div>
-      <div class="week-big-ring" style="--cw-pct: ${pctDone};">
-        <div class="week-big-ring-inner">
-          <span class="week-big-ring-pct">${pctDone}%</span>
-          <span class="week-big-ring-sub">${completedTasks}/${totalTasks} erledigt</span>
-        </div>
+      <svg class="week-donut-svg" viewBox="0 0 160 160" aria-label="Wochen-Kreisstatistik">
+        ${pathsHtml}
+        <text x="80" y="76" text-anchor="middle" class="week-donut-center-pct">${pctDone}%</text>
+        <text x="80" y="93" text-anchor="middle" class="week-donut-center-sub">${completedTasks}/${totalTasks} erledigt</text>
+      </svg>
+      <div style="font-size:0.78rem; font-weight:700; color:var(--primary-dark);">
+        ⏱️ Wochenzeit: ${formatDurationHM(totalWeekSec)}
       </div>
-      <div style="width:100%; max-width:320px;">
-        <div class="progress-track">
-          <div class="progress-fill" style="width:${pctDone}%;"></div>
-        </div>
-        <div style="font-size:0.78rem; font-weight:700; color:var(--primary-dark); margin-top:6px;">
-          ⏱️ Gesamte Lernzeit dieser Woche: ${formatDurationHM(totalWeekSec)}
-        </div>
-      </div>
+      <div class="week-type-nuance-legend">${nuanceLegendHtml}</div>
     `;
   }
 
@@ -758,21 +872,25 @@ function renderTimeStudioView() {
     }
   }
 
-  // 3. Zeitverhältnis der Aufgaben innerhalb der jeweiligen Fächer
+  // 3. Zeitverhältnis der Aufgaben innerhalb der jeweiligen Fächer (mit Aufgabentyp-Nuance)
   const taskRatioEl = document.getElementById('taskTimeRatioContainer');
   if (taskRatioEl) {
     const blocksHtml = moduleBreakdown.map(m => {
       if (m.tasks.length === 0) return '';
       const rows = m.tasks.map(t => {
         const shareInMod = m.sec > 0 ? Math.round((t.sec / m.sec) * 100) : 0;
+        const nuanceColor = getNuancedTaskColor(m.color, t.typeKey);
         return `
           <div class="ratio-legend-row" style="margin-top:6px;">
             <div class="ratio-legend-top" style="font-size:0.78rem;">
-              <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(t.cleanText)}</span>
+              <span style="display:inline-flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                <span class="ratio-swatch" style="background:${nuanceColor};"></span>
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(t.cleanText)}</span>
+              </span>
               <span style="flex-shrink:0;">${formatDurationHM(t.sec)} (${shareInMod}%)</span>
             </div>
             <div class="subtask-ratio-track">
-              <div class="subtask-ratio-fill" style="width:${shareInMod}%; background:${m.color};"></div>
+              <div class="subtask-ratio-fill" style="width:${shareInMod}%; background:${nuanceColor};"></div>
             </div>
           </div>
         `;
@@ -846,7 +964,7 @@ function renderTimeStudioView() {
         }).join('')}</ul>`;
 
     return `
-      <div class="module-focus-card" style="margin-bottom:0;">
+      <div class="module-focus-card" style="margin-bottom:0; border-left-color:${m.color};">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
           <h4 style="margin-bottom:0;">${escapeHtml(m.shortName)} – ${escapeHtml(m.fullName)}</h4>
           <span style="font-size:0.75rem; font-weight:700; color:var(--primary-dark);">⏱️ ${formatDurationHM(m.sec)}</span>
@@ -863,26 +981,24 @@ function renderTimeStudioView() {
 function switchTab(tabName) {
   currentTab = tabName;
   const isDocsView = (tabName === 'docs');
-  const isWeekView = (tabName === 'week');
   const isTimeView = (tabName === 'time');
 
   document.getElementById('viewTable')?.classList.toggle('hidden', tabName !== 'table');
   document.getElementById('viewTime')?.classList.toggle('hidden', !isTimeView);
-  document.getElementById('viewWeek')?.classList.toggle('hidden', !isWeekView);
   document.getElementById('viewFocus')?.classList.toggle('hidden', tabName !== 'focus');
   document.getElementById('viewDocs')?.classList.toggle('hidden', !isDocsView);
   document.getElementById('viewEmail')?.classList.toggle('hidden', tabName !== 'email');
   document.getElementById('tableFilters')?.classList.toggle('hidden', tabName !== 'table');
-  document.getElementById('dashboardCards')?.classList.toggle('hidden', isDocsView || isWeekView || isTimeView);
+  document.getElementById('dashboardCards')?.classList.toggle('hidden', isDocsView || isTimeView);
   document.getElementById('topIntegrationStrip')?.classList.toggle('hidden', isDocsView);
-  document.getElementById('pomodoroTimerBar')?.classList.toggle('hidden', isDocsView || isWeekView || isTimeView);
+  document.getElementById('pomodoroTimerBar')?.classList.toggle('hidden', isDocsView || isTimeView);
 
   const mobileBanner = document.getElementById('mobileCurrentWeekBanner');
   if (mobileBanner) {
     mobileBanner.style.display = (tabName === 'table') ? '' : 'none';
   }
 
-  ['table', 'time', 'week', 'focus', 'docs', 'email'].forEach(t => {
+  ['table', 'time', 'focus', 'docs', 'email'].forEach(t => {
     const cap = t.charAt(0).toUpperCase() + t.slice(1);
     document.getElementById(`tabBtn${cap}`)?.classList.toggle('active', tabName === t);
     document.getElementById(`iosTab${cap}`)?.classList.toggle('active', tabName === t);
@@ -890,7 +1006,7 @@ function switchTab(tabName) {
   });
 
   renderAll();
-  if (isDocsView || isWeekView || isTimeView) {
+  if (isDocsView || isTimeView) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 }
@@ -1008,15 +1124,13 @@ function renderAll() {
   updatePomodoroUI();
   updateLiveClockDisplay();
 
-  if (currentTab !== 'docs' && currentTab !== 'week' && currentTab !== 'time') {
+  if (currentTab !== 'docs' && currentTab !== 'time') {
     renderDashboard(stats);
   }
   if (currentTab === 'table') {
     renderTable(stats);
   } else if (currentTab === 'time') {
     renderTimeStudioView();
-  } else if (currentTab === 'week') {
-    renderWeekOverview();
   } else if (currentTab === 'focus') {
     renderFocusView();
   } else if (currentTab === 'docs') {
@@ -1056,20 +1170,21 @@ function renderDashboard(stats) {
     </div>
   ` : '';
 
-  const modCardsHtml = appState.modules.map(mod => {
+  const modCardsHtml = appState.modules.map((mod, mIdx) => {
     const s = stats.moduleStats[mod.shortName];
     const isActive = activeModuleFilter === mod.shortName ? 'active-filter' : '';
     const inProgSub = s.inProgress > 0 ? ` • ⏳ ${s.inProgress}` : '';
+    const modColor = getModuleBaseColor(mIdx);
     return `
       <div class="stat-card ${isActive}" onclick="setModuleFilter('${escapeAttr(mod.shortName)}')" title="Klicken, um nach ${escapeAttr(mod.fullName)} zu filtern">
         <div>
           <div class="stat-card-header">
-            <span class="stat-title">${escapeHtml(mod.shortName)}</span>
-            <span class="stat-pct">${s.pct}%</span>
+            <span class="stat-title" style="color:${modColor};">${escapeHtml(mod.shortName)}</span>
+            <span class="stat-pct" style="color:${modColor};">${s.pct}%</span>
           </div>
           <div class="stat-sub">${escapeHtml(mod.fullName)} (${s.completed}/${s.total}${inProgSub})</div>
           <div class="progress-track">
-            <div class="progress-fill" style="width: ${s.pct}%;"></div>
+            <div class="progress-fill" style="width: ${s.pct}%; background:${modColor};"></div>
           </div>
         </div>
         <div class="stat-doc-bar">
@@ -1081,158 +1196,6 @@ function renderDashboard(stats) {
   }).join('');
 
   container.innerHTML = currentWeekCardHtml + modCardsHtml;
-}
-
-/* =========================================================
-   WOCHENÜBERSICHT MIT RING, UHR + POMODORO & EINZELNEN TIMERN
-   ========================================================= */
-function populateWeekOverviewDropdown() {
-  const select = document.getElementById('weekOverviewSelect');
-  if (!select || !appState?.weeks) return;
-  const currentVal = select.value;
-  select.innerHTML = appState.weeks.map((w, idx) => {
-    const labelOneLine = w.weekLabel.replace(/\n/g, ' ');
-    return `<option value="${idx}">${escapeHtml(labelOneLine)}</option>`;
-  }).join('');
-  if (currentVal !== '' && appState.weeks[parseInt(currentVal, 10)]) {
-    select.value = currentVal;
-  }
-}
-
-function selectCurrentWeekInOverview(rerender = true) {
-  const select = document.getElementById('weekOverviewSelect');
-  if (!select) return;
-  const nowIdx = findWeekIndexByDate(new Date());
-  select.value = nowIdx !== -1 ? String(nowIdx) : '0';
-  if (rerender) {
-    renderWeekOverview();
-    showToast('📍 Auf aktuelle Woche in der Wochenübersicht gewechselt!');
-  }
-}
-
-function renderWeekOverview() {
-  const select = document.getElementById('weekOverviewSelect');
-  if (!select || !appState?.weeks) return;
-  if (select.options.length !== appState.weeks.length) {
-    populateWeekOverviewDropdown();
-  }
-  const selIdx = parseInt(select.value, 10) || 0;
-  const week = appState.weeks[selIdx];
-  if (!week) return;
-
-  let total = 0;
-  let completed = 0;
-  let inProgress = 0;
-  let elapsedSec = 0;
-
-  appState.modules.forEach(mod => {
-    const items = week.cells?.[mod.shortName] || [];
-    items.forEach((it, idx) => {
-      total++;
-      elapsedSec += getTaskElapsedSeconds(it, selIdx, mod.shortName, idx);
-      if (it.done) completed++;
-      else if (it.inProgress) inProgress++;
-    });
-  });
-
-  const pct = total > 0 ? Math.round((completed / total) * 100) : 0;
-  const mondayIso = getWeekMondayDateString(selIdx);
-  const weekOneLine = week.weekLabel.replace(/\n/g, ' ');
-
-  const ringBox = document.getElementById('weekOverviewRingContainer');
-  if (ringBox) {
-    ringBox.innerHTML = `
-      <div style="font-weight:800; color:var(--primary-dark); font-size:0.95rem;">
-        ${escapeHtml(weekOneLine)}
-      </div>
-      <div style="font-size:0.76rem; color:var(--text-muted);">
-        Wochenstart: Montag, ${escapeHtml(formatIsoDateDE(mondayIso))}
-      </div>
-      <div class="week-big-ring" style="--cw-pct: ${pct};">
-        <div class="week-big-ring-inner">
-          <span class="week-big-ring-pct">${pct}%</span>
-          <span class="week-big-ring-sub">${completed}/${total} erledigt</span>
-        </div>
-      </div>
-      <div style="width:100%; max-width:340px;">
-        <div class="progress-track">
-          <div class="progress-fill" style="width:${pct}%;"></div>
-        </div>
-        <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--text-muted); margin-top:6px;">
-          <span>⏳ ${inProgress} angefangen</span>
-          <span>⏱️ ${formatDurationHM(elapsedSec)} erfasst</span>
-        </div>
-      </div>
-    `;
-  }
-
-  updateLiveClockDisplay();
-  updatePomodoroUI();
-
-  const headingEl = document.getElementById('weekOverviewTasksHeading');
-  const subEl = document.getElementById('weekOverviewTasksSub');
-  const tasksContainer = document.getElementById('weekOverviewTasksContainer');
-
-  if (headingEl) headingEl.textContent = `📋 Aufgaben in ${weekOneLine}`;
-  if (subEl) subEl.textContent = `${pct}% (${completed}/${total} erledigt)`;
-
-  if (!tasksContainer) return;
-  let modulesHtml = '';
-
-  appState.modules.forEach(mod => {
-    const items = week.cells?.[mod.shortName] || [];
-    const listHtml = items.length === 0
-      ? `<p style="color:var(--text-muted); font-size:0.8rem;">Keine Aufgaben in diesem Modul.</p>`
-      : `<ul class="task-list">${items.map((item, idx) => {
-          const cleanItemText = stripModuleBracketsFromText(item.text, mod.shortName);
-          const isTestat = /testat\s*\d+/i.test(cleanItemText);
-          const badgeHtml = isTestat ? `<span class="testat-tag">TESTAT</span>` : '';
-          const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
-          const elapsed = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
-          const timeBadge = elapsed > 0 ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsed)}</span>` : '';
-          const isRunningThis = activeTaskTimer &&
-            activeTaskTimer.weekIdx === selIdx &&
-            activeTaskTimer.shortName === mod.shortName &&
-            activeTaskTimer.itemIdx === idx;
-          const statusClass = `${item.done ? 'done' : (item.inProgress ? 'in-progress' : '')} ${isRunningThis ? 'timer-running' : ''}`;
-
-          return `
-            <li class="task-item ${statusClass}">
-              <div class="task-main-row">
-                <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onchange="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                <span class="task-text" onclick="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                  ${escapeHtml(cleanItemText)} ${inProgBadge} ${badgeHtml} ${timeBadge}
-                </span>
-                <button type="button"
-                        class="task-timer-btn ${isRunningThis ? 'active' : ''}"
-                        title="Pomodoro-Timer für diese Aufgabe starten/pausieren"
-                        onclick="selectTaskForPomodoroAndStart(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, false)">
-                  ${isRunningThis ? '⏸️' : '🍅'}
-                </button>
-                <button type="button"
-                        class="task-timer-btn"
-                        title="Nur Zeiterfassung für diese Aufgabe starten/stoppen"
-                        onclick="toggleTaskTimeTracking(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event)">
-                  ⏱️
-                </button>
-                ${buildTaskActionMenuHtml(selIdx, mod.shortName, idx, item, 'wk')}
-              </div>
-            </li>
-          `;
-        }).join('')}</ul>`;
-
-    modulesHtml += `
-      <div class="module-focus-card" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <h4 style="margin-bottom:0;">${escapeHtml(mod.shortName)} – ${escapeHtml(mod.fullName)}</h4>
-          <button type="button" class="stat-doc-btn" onclick="openTaskModal(${selIdx}, '${escapeAttr(mod.shortName)}')">+ Aufgabe</button>
-        </div>
-        ${listHtml}
-      </div>
-    `;
-  });
-
-  tasksContainer.innerHTML = modulesHtml;
 }
 
 function ensureMobileCurrentWeekBanner(currentWeekIdx) {
@@ -1413,12 +1376,13 @@ function renderTable(stats) {
     </tr>
     <tr class="summary-bar-row">
       <td>📈 Fortschritts-Balken</td>
-      ${visibleModules.map(m => {
+      ${visibleModules.map((m, mIdx) => {
         const s = stats.moduleStats[m.shortName];
+        const modColor = getModuleBaseColor(mIdx);
         return `
           <td data-module="${escapeAttr(m.shortName)}">
             <div class="progress-track">
-              <div class="progress-fill" style="width: ${s.pct}%;"></div>
+              <div class="progress-fill" style="width: ${s.pct}%; background:${modColor};"></div>
             </div>
           </td>
         `;
@@ -1650,9 +1614,10 @@ function renderFocusView() {
   let weekTotal = 0;
   let weekDone = 0;
   let upcomingHtml = '';
-  appState.modules.forEach(mod => {
+  appState.modules.forEach((mod, mIdx) => {
     const items = week.cells[mod.shortName] || [];
     if (items.length === 0) return;
+    const modColor = getModuleBaseColor(mIdx);
     const shownDocIds = new Set();
     const listHtml = items.map((item, idx) => {
       weekTotal++;
@@ -1697,11 +1662,12 @@ function renderFocusView() {
     const remainingDocsHtml = renderUnassignedWeekDocsHtml(remainingDocs);
     upcomingHtml += `
       <div class="module-focus-card"
+           style="border-left-color:${modColor};"
            ondragover="handleCellDragOver(event)"
            ondragleave="handleCellDragLeave(event)"
            ondrop="handleCellDrop(event, ${selIdx}, '${escapeAttr(mod.shortName)}')">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-          <h4 style="margin-bottom:0;">${escapeHtml(mod.shortName)} – ${escapeHtml(mod.fullName)}</h4>
+          <h4 style="margin-bottom:0; color:${modColor};">${escapeHtml(mod.shortName)} – ${escapeHtml(mod.fullName)}</h4>
           <button type="button" class="stat-doc-btn" onclick="openModuleDocsDirectly('${escapeAttr(mod.shortName)}', event)">📁 Modulspeicher</button>
         </div>
         <ul class="task-list">${listHtml}</ul>
