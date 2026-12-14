@@ -1,21 +1,20 @@
 /* =========================================================
    UNTERPROGRAMM 8: DIREKTE GOOGLE REST-API SYNCHRONISATION
-   INKL. LÖSCH-GEDÄCHTNIS & OHNE POPUP-BLOCKER-FEHLER (google-sync.js)
+   INKL. EINHEITLICHEM SYNC, LÖSCH-GEDÄCHTNIS & AKTUELLEM E-MAIL-ABGLEICH
+   (google-sync.js)
    ========================================================= */
 var DEFAULT_GOOGLE_CLIENT_ID = '420474206009-2n88gvthkgdj84o34416a6j75dbul650.apps.googleusercontent.com';
 var TOKEN_STORAGE_KEY = 'semesterplan_google_access_token';
 var TOKEN_EXPIRY_KEY = 'semesterplan_google_token_expiry';
 var USER_EMAIL_STORAGE_KEY = 'semesterplan_google_user_email';
-
 var GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/tasks',
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/gmail.send',
   'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/drive.readonly', 
+  'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/userinfo.email'
 ].join(' ');
-
 var googleAccessToken = null;
 var tokenClient = null;
 var cachedListMap = {};
@@ -46,7 +45,6 @@ function updateGoogleConnectedUI(connected) {
   const accountInfo = document.getElementById('savedGoogleAccountInfo');
   const drawerAccount = document.getElementById('drawerAccountLabel');
   const rememberedEmail = getRememberedUserEmail();
-
   if (connected) {
     if (badge) {
       badge.textContent = rememberedEmail ? `☁️ ${rememberedEmail}` : '☁️ Live mit Google verbunden';
@@ -55,7 +53,7 @@ function updateGoogleConnectedUI(connected) {
     if (pill) pill.textContent = '🔄 Auto-Sync: Aktiv';
     if (drivePill) drivePill.textContent = '☁️ Drive-Speicher: Synchron';
     if (btnText) {
-      btnText.textContent = rememberedEmail ? `Sync (${rememberedEmail.split('@')[0]})` : 'Verbunden (Sync)';
+      btnText.textContent = rememberedEmail ? `Google Sync (${rememberedEmail.split('@')[0]})` : 'Google Sync';
     }
     if (drawerAccount && rememberedEmail) {
       drawerAccount.textContent = `☁️ ${rememberedEmail}`;
@@ -68,11 +66,11 @@ function updateGoogleConnectedUI(connected) {
     if (pill) pill.textContent = '⏰ Auto-Sync: Bereit';
     if (drivePill) drivePill.textContent = '☁️ Drive-Speicher: Lokal';
     if (btnText) {
-      btnText.textContent = rememberedEmail ? `Login (${rememberedEmail.split('@')[0]})` : 'Google Login';
+      btnText.textContent = rememberedEmail ? `Google Sync (${rememberedEmail.split('@')[0]})` : 'Google Sync';
     }
   }
   if (accountInfo && rememberedEmail) {
-    accountInfo.textContent = `✅ Gemerkter Google-Account für Auto-Sync: ${rememberedEmail}. Lokale Offline-Backups laufen automatisch im Hintergrund.`;
+    accountInfo.textContent = `✅ Gemerkter Google-Account für Auto-Sync: ${rememberedEmail}. Lokale Offline-Sicherungen laufen automatisch im Hintergrund.`;
   }
 }
 
@@ -90,29 +88,20 @@ function initGoogleSyncSettingsUI() {
   }
   const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
   const savedExpiry = parseInt(localStorage.getItem(TOKEN_EXPIRY_KEY) || '0', 10);
-
   if (savedToken && Date.now() < savedExpiry) {
     googleAccessToken = savedToken;
     updateGoogleConnectedUI(true);
     startBackgroundAutoSync();
     setTimeout(async () => {
-      if (typeof syncDocumentsWithGoogleDrive === 'function') {
-        await syncDocumentsWithGoogleDrive(true);
-      }
-      await syncWithGoogleTasksAPI(true);
+      await triggerUnifiedSync(true);
       await checkAndSendWeeklyAutoEmail();
     }, 600);
   } else {
-    // Kein automatischer Popup-Aufruf beim Seitenstart (verhindert den GSI_LOGGER Popup-Blocker-Fehler!)
     updateGoogleConnectedUI(false);
   }
-
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && isGoogleConnected()) {
-      if (typeof syncDocumentsWithGoogleDrive === 'function') {
-        syncDocumentsWithGoogleDrive(true);
-      }
-      syncWithGoogleTasksAPI(true);
+      triggerUnifiedSync(true);
     }
   });
 }
@@ -123,13 +112,23 @@ function startBackgroundAutoSync() {
   if (autoSyncInterval) clearInterval(autoSyncInterval);
   autoSyncInterval = setInterval(() => {
     if (googleAccessToken) {
-      if (typeof syncDocumentsWithGoogleDrive === 'function') {
-        syncDocumentsWithGoogleDrive(true);
-      }
-      syncWithGoogleTasksAPI(true);
+      triggerUnifiedSync(true);
       checkAndSendWeeklyAutoEmail();
     }
   }, 90 * 1000);
+}
+
+async function triggerUnifiedSync(silent = false) {
+  if (!isGoogleConnected()) {
+    if (!silent) connectGoogleLive();
+    return;
+  }
+  if (typeof syncDocumentsWithGoogleDrive === 'function' && !isCurrentActionCancelled()) {
+    await syncDocumentsWithGoogleDrive(silent);
+  }
+  if (typeof syncWithGoogleTasksAPI === 'function' && !isCurrentActionCancelled()) {
+    await syncWithGoogleTasksAPI(silent);
+  }
 }
 
 function handleGooglePrimaryClick() {
@@ -187,10 +186,7 @@ function initGoogleAuth() {
         await fetchAndRememberGoogleUserProfile();
         updateGoogleConnectedUI(true);
         startBackgroundAutoSync();
-        if (typeof syncDocumentsWithGoogleDrive === 'function') {
-          await syncDocumentsWithGoogleDrive(false);
-        }
-        await syncWithGoogleTasksAPI(false);
+        await triggerUnifiedSync(false);
         await checkAndSendWeeklyAutoEmail();
       }
     }
@@ -238,9 +234,6 @@ async function googleApiFetch(url, options = {}) {
   return response.status === 204 ? null : response.json();
 }
 
-/* =========================================================
-   GOOGLE TASKS & KALENDER SYNCHRONISATION (MONTAGS-MODUS)
-   ========================================================= */
 async function fetchAllGoogleTasks(listId) {
   let allItems = [];
   let pageToken = '';
@@ -460,10 +453,6 @@ async function syncWithGoogleTasksAPI(silent = false) {
   isSyncInProgress = true;
   if (!silent) startCancelableOperation('Synchronisiere Aufgaben mit Google Tasks & Kalender...');
   try {
-    if (!isCurrentActionCancelled() && typeof syncDocumentsWithGoogleDrive === 'function') {
-      await syncDocumentsWithGoogleDrive(true);
-    }
-
     const listMap = await ensureModuleTaskLists(true);
 
     if (Array.isArray(appState.deletedGoogleTaskIds) && appState.deletedGoogleTaskIds.length > 0) {
@@ -537,6 +526,9 @@ async function syncWithGoogleTasksAPI(silent = false) {
         if (week.googleParentTaskIds) delete week.googleParentTaskIds[listId];
         const items = week.cells[shortName] ? week.cells[shortName] : [];
         week.cells[shortName] = items.filter(item => {
+          if (isTaskTombstoned(shortName, week.id, item.text)) {
+            return false;
+          }
           if (item.googleTaskId && deletedTaskIds.has(item.googleTaskId)) {
             registerTaskTombstone(shortName, week.id, item.text);
             return false;
@@ -546,6 +538,7 @@ async function syncWithGoogleTasksAPI(silent = false) {
       }
 
       const matchedGoogleTaskIds = new Set();
+
       for (let wIdx = 0; wIdx < appState.weeks.length; wIdx++) {
         if (isCurrentActionCancelled()) break;
         const week = appState.weeks[wIdx];
@@ -650,7 +643,6 @@ async function syncWithGoogleTasksAPI(silent = false) {
         }
 
         const targetWeek = appState.weeks[targetWeekIdx];
-
         if (isTaskTombstoned(shortName, targetWeek.id, cleanTaskText)) {
           try {
             await googleApiFetch(`https://tasks.googleapis.com/tasks/v1/lists/${listId}/tasks/${gTask.id}`, {
@@ -670,7 +662,8 @@ async function syncWithGoogleTasksAPI(silent = false) {
             dueDate: getWeekMondayDateString(targetWeekIdx),
             googleTaskId: gTask.id,
             lastSyncedDone: gTask.status === 'completed',
-            lastSyncedText: cleanTaskText
+            lastSyncedText: cleanTaskText,
+            elapsedSec: 0
           });
           targetWeek.cells[shortName] = existingInCell;
           importedFromGoogleCount++;
@@ -687,7 +680,7 @@ async function syncWithGoogleTasksAPI(silent = false) {
     renderAll();
 
     if (!silent && !isCurrentActionCancelled()) {
-      showToast('✅ Sync (Tasks, Kalender & Drive) abgeschlossen!');
+      showToast('✅ Sync (Drive, Tasks & Kalender) abgeschlossen!');
     } else if (!isCurrentActionCancelled() && (statusChangedFromGoogleCount > 0 || importedFromGoogleCount > 0)) {
       showToast('☁️ Änderungen aus Google automatisch übernommen!');
     }
@@ -704,7 +697,7 @@ async function syncWithGoogleTasksAPI(silent = false) {
 
 async function forceFullResync() {
   closeModal('googleSetupModal');
-  await syncWithGoogleTasksAPI(false);
+  await triggerUnifiedSync(false);
 }
 
 async function createOrUpdateCalendarEvent(weekIdx, shortName, item) {
@@ -745,7 +738,6 @@ async function syncEventsFromGoogleCalendar() {
     const calData = await googleApiFetch(url);
     const events = (calData && calData.items) ? calData.items : [];
     let importedCount = 0;
-
     for (const ev of events) {
       if (isCurrentActionCancelled()) break;
       const rawSummary = (ev.summary ? ev.summary : '').trim();
@@ -762,26 +754,21 @@ async function syncEventsFromGoogleCalendar() {
         matchedMod = 'CAD';
       }
       if (!matchedMod) continue;
-
       const rawDateStr = ev.start?.date ? ev.start.date : (ev.start?.dateTime ? ev.start.dateTime.slice(0, 10) : null);
       if (!rawDateStr) continue;
       const p = rawDateStr.split('-');
       const eventDate = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10), 12, 0, 0);
       const weekIdx = findWeekIndexByDate(eventDate);
       if (weekIdx === -1) continue;
-
       const cleanTitle = extractCleanTaskDescription(matchedMod, rawSummary);
       if (!cleanTitle) continue;
-
       const targetWeek = appState.weeks[weekIdx];
-
       if (isTaskTombstoned(matchedMod, targetWeek.id, cleanTitle)) {
         if ((ev.description ? ev.description : '').includes('Semesterplan-Aufgabe')) {
           await deleteSingleCalendarEventFromGoogle(ev.id);
         }
         continue;
       }
-
       const expectedSummary = buildCleanGoogleTitle(matchedMod, cleanTitle);
       if (rawSummary !== expectedSummary) {
         try {
@@ -791,7 +778,6 @@ async function syncEventsFromGoogleCalendar() {
           });
         } catch (e) {}
       }
-
       const cellItems = targetWeek.cells[matchedMod] ? targetWeek.cells[matchedMod] : [];
       const exists = cellItems.some(i =>
         i.googleEventId === ev.id || i.text.toLowerCase() === cleanTitle.toLowerCase()
@@ -803,7 +789,8 @@ async function syncEventsFromGoogleCalendar() {
           inProgress: false,
           dueDate: getWeekMondayDateString(weekIdx),
           googleEventId: ev.id,
-          syncCalendar: true
+          syncCalendar: true,
+          elapsedSec: 0
         });
         targetWeek.cells[matchedMod] = cellItems;
         importedCount++;
@@ -832,8 +819,13 @@ async function sendBriefingViaGmailAPI(silent = false) {
     if (!silent) connectGoogleLive();
     return false;
   }
-  if (!silent) startCancelableOperation('Sende Wochen-Briefing über Gmail API...');
+  if (!silent) startCancelableOperation('Gleicht offene Aufgaben ab & sendet Wochen-Briefing...');
   try {
+    if (!isCurrentActionCancelled()) {
+      await triggerUnifiedSync(true);
+    }
+    if (isCurrentActionCancelled()) return false;
+
     const { subject, htmlBody } = buildEmailHtmlObject();
     const mimeLines = [
       `To: me`,
@@ -848,7 +840,6 @@ async function sendBriefingViaGmailAPI(silent = false) {
       .replace(/\+/g, '-')
       .replace(/\//g, '_')
       .replace(/=+$/, '');
-
     await googleApiFetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
       body: JSON.stringify({ raw: base64UrlEncoded })
@@ -857,7 +848,7 @@ async function sendBriefingViaGmailAPI(silent = false) {
     localStorage.setItem('semesterplan_last_auto_email_date', nowStr);
     if (currentTab === 'email') renderEmailPreview();
     if (!silent && !isCurrentActionCancelled()) {
-      showToast('✅ Wochen-Briefing erfolgreich an dein Gmail-Postfach gesendet!');
+      showToast('✅ Aktuelles Wochen-Briefing erfolgreich an dein Gmail-Postfach gesendet!');
     }
     return true;
   } catch (error) {
@@ -869,7 +860,7 @@ async function sendBriefingViaGmailAPI(silent = false) {
       }
     }
     return false;
-  } finally {11
+  } finally {
     if (!silent) hideLoading();
   }
 }
@@ -885,9 +876,11 @@ async function checkAndSendWeeklyAutoEmail() {
   const targetKey = now.getDay() === 0 ? `${weekKey}_sun_preview` : `${weekKey}_weekly`;
   const lastSentKey = localStorage.getItem('semesterplan_last_auto_email_week_key');
   if (lastSentKey === targetKey) return;
+
+  await triggerUnifiedSync(true);
   const sentOk = await sendBriefingViaGmailAPI(true);
   if (sentOk) {
     localStorage.setItem('semesterplan_last_auto_email_week_key', targetKey);
-    showToast('📩 Wöchentliches E-Mail-Briefing wurde automatisch an dein Gmail-Postfach gesendet!');
+    showToast('📩 Wöchentliches E-Mail-Briefing mit aktuellem Aufgabenstand gesendet!');
   }
 }

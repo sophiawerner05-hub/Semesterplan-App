@@ -1,22 +1,21 @@
 /* =========================================================
    UNTERPROGRAMM 2: STATE-VERWALTUNG, LÖSCH-GEDÄCHTNIS (TOMBSTONES),
-   AUFGABEN-HASHING, RAM-SCHONENDE INDEXEDDB & STATISTIKEN (state-utils.js)
+   WIEDERHERSTELLEN, ZEITERFASSUNG, RAM-SCHONENDE INDEXEDDB & STATISTIKEN
+   (state-utils.js)
    ========================================================= */
 var STORAGE_KEY = 'semesterplan_app_state_v3';
 var THEME_KEY = 'semesterplan_theme';
 var AUTO_BACKUP_DB_KEY = 'semesterplan_auto_offline_backup_v1';
-
 var DOCS_DB_NAME = 'SemesterplanDocsDB';
 var DOCS_DB_VERSION = 2;
 var DOCS_META_STORE = 'docs_meta';
 var DOCS_BLOB_STORE = 'docs_blobs';
 var LEGACY_DOCS_STORE = 'module_docs';
-
 var appState = null;
 var activeModuleFilter = null;
 var currentTab = 'table';
 var cachedDocsList = [];
-var docsDbPromise = null; 
+var docsDbPromise = null;
 
 /* =========================================================
    1. TEXT-ESCAPING & FORMATIERUNGS-HELFER
@@ -39,6 +38,18 @@ function formatFileSize(bytes) {
   if (b < 1024) return `${b} B`;
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
   return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDurationHM(seconds) {
+  const sec = Math.max(0, Math.floor(Number(seconds) || 0));
+  const mins = Math.floor(sec / 60);
+  const remSec = sec % 60;
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    const remMins = mins % 60;
+    return `${hrs}h ${String(remMins).padStart(2, '0')}m`;
+  }
+  return `${mins}m ${String(remSec).padStart(2, '0')}s`;
 }
 
 /* =========================================================
@@ -65,7 +76,6 @@ function resolveWeekIdFromLabelOrId(weekIdOrLabel) {
   const raw = String(weekIdOrLabel ? weekIdOrLabel : '').trim();
   if (!raw) return 'general';
   if (/^week_\d+$/i.test(raw)) return raw.toLowerCase();
-
   const oneLine = raw.replace(/\n/g, ' ').trim();
   if (appState && Array.isArray(appState.weeks)) {
     const found = appState.weeks.find(w =>
@@ -106,10 +116,23 @@ function computeTaskHash(shortName, weekIdOrLabel, taskText) {
 }
 
 function isTaskTombstoned(shortName, weekIdOrLabel, taskText) {
-  if (!appState || !appState.deletedTaskTombstones) return false;
+  if (!appState) return false;
   const exactSig = buildTaskSignature(shortName, weekIdOrLabel, taskText);
   const wildcardSig = buildModuleTaskSignature(shortName, taskText);
-  return Boolean(appState.deletedTaskTombstones[exactSig] || appState.deletedTaskTombstones[wildcardSig]);
+  if (appState.deletedTaskTombstones && (appState.deletedTaskTombstones[exactSig] || appState.deletedTaskTombstones[wildcardSig])) {
+    return true;
+  }
+  if (Array.isArray(appState.deletedTasksHistory)) {
+    const normTxt = normalizeTaskTextForMatch(taskText, shortName);
+    const wkId = resolveWeekIdFromLabelOrId(weekIdOrLabel);
+    return appState.deletedTasksHistory.some(entry =>
+      entry &&
+      String(entry.shortName || '').toLowerCase() === String(shortName || '').toLowerCase() &&
+      resolveWeekIdFromLabelOrId(entry.weekId || entry.weekLabel) === wkId &&
+      normalizeTaskTextForMatch(entry.item?.text || '', shortName) === normTxt
+    );
+  }
+  return false;
 }
 
 function registerTaskTombstone(shortName, weekIdOrLabel, taskText) {
@@ -125,17 +148,106 @@ function registerTaskTombstone(shortName, weekIdOrLabel, taskText) {
 }
 
 function clearTaskTombstone(shortName, weekIdOrLabel, taskText) {
-  if (!appState || !appState.deletedTaskTombstones) return;
-  const exactSig = buildTaskSignature(shortName, weekIdOrLabel, taskText);
-  const wildcardSig = buildModuleTaskSignature(shortName, taskText);
-  delete appState.deletedTaskTombstones[exactSig];
-  delete appState.deletedTaskTombstones[wildcardSig];
+  if (!appState) return;
+  if (appState.deletedTaskTombstones) {
+    const exactSig = buildTaskSignature(shortName, weekIdOrLabel, taskText);
+    const wildcardSig = buildModuleTaskSignature(shortName, taskText);
+    delete appState.deletedTaskTombstones[exactSig];
+    delete appState.deletedTaskTombstones[wildcardSig];
+  }
+  if (Array.isArray(appState.deletedTasksHistory)) {
+    const normTxt = normalizeTaskTextForMatch(taskText, shortName);
+    const wkId = resolveWeekIdFromLabelOrId(weekIdOrLabel);
+    appState.deletedTasksHistory = appState.deletedTasksHistory.filter(entry =>
+      !(
+        entry &&
+        String(entry.shortName || '').toLowerCase() === String(shortName || '').toLowerCase() &&
+        resolveWeekIdFromLabelOrId(entry.weekId || entry.weekLabel) === wkId &&
+        normalizeTaskTextForMatch(entry.item?.text || '', shortName) === normTxt
+      )
+    );
+  }
+}
+
+function recordDeletedTaskForRestore(weekIdx, shortName, removedItem) {
+  if (!appState || !removedItem) return;
+  ensureStateCollections(appState);
+  const week = appState.weeks[weekIdx];
+  const weekId = week ? week.id : 'week_1';
+  const weekLabel = week ? week.weekLabel : '';
+  registerTaskTombstone(shortName, weekId, removedItem.text);
+
+  const cleanText = stripModuleBracketsFromText(removedItem.text, shortName);
+  const normTxt = normalizeTaskTextForMatch(cleanText, shortName);
+
+  appState.deletedTasksHistory = appState.deletedTasksHistory.filter(entry =>
+    !(
+      entry &&
+      entry.shortName === shortName &&
+      entry.weekId === weekId &&
+      normalizeTaskTextForMatch(entry.item?.text || '', shortName) === normTxt
+    )
+  );
+
+  appState.deletedTasksHistory.unshift({
+    restoreId: `del_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    deletedAt: Date.now(),
+    weekIdx,
+    weekId,
+    weekLabel,
+    shortName,
+    item: {
+      text: cleanText,
+      done: Boolean(removedItem.done),
+      inProgress: Boolean(removedItem.inProgress),
+      dueDate: removedItem.dueDate || getWeekMondayDateString(weekIdx),
+      syncCalendar: removedItem.syncCalendar !== false,
+      elapsedSec: Number(removedItem.elapsedSec) || 0
+    }
+  });
+
+  if (appState.deletedTasksHistory.length > 120) {
+    appState.deletedTasksHistory.length = 120;
+  }
+}
+
+function restoreDeletedTask(restoreId) {
+  if (!appState || !Array.isArray(appState.deletedTasksHistory)) return null;
+  const idx = appState.deletedTasksHistory.findIndex(entry => entry.restoreId === restoreId);
+  if (idx === -1) return null;
+  const [entry] = appState.deletedTasksHistory.splice(idx, 1);
+
+  let targetWeekIdx = appState.weeks.findIndex(w => w.id === entry.weekId);
+  if (targetWeekIdx === -1) {
+    targetWeekIdx = Math.min(Math.max(0, Number(entry.weekIdx) || 0), appState.weeks.length - 1);
+  }
+  const targetWeek = appState.weeks[targetWeekIdx];
+  if (!targetWeek) return null;
+
+  if (!targetWeek.cells[entry.shortName]) {
+    targetWeek.cells[entry.shortName] = [];
+  }
+
+  clearTaskTombstone(entry.shortName, targetWeek.id, entry.item.text);
+
+  const restoredItem = {
+    text: entry.item.text,
+    done: Boolean(entry.item.done),
+    inProgress: Boolean(entry.item.inProgress),
+    dueDate: entry.item.dueDate || getWeekMondayDateString(targetWeekIdx),
+    syncCalendar: entry.item.syncCalendar !== false,
+    elapsedSec: Number(entry.item.elapsedSec) || 0
+  };
+
+  targetWeek.cells[entry.shortName].push(restoredItem);
+  saveState();
+  return { targetWeekIdx, shortName: entry.shortName, item: restoredItem };
 }
 
 function purgeTombstonedTasksFromState(stateObj) {
-  if (!stateObj || !Array.isArray(stateObj.weeks) || !stateObj.deletedTaskTombstones) return false;
+  if (!stateObj || !Array.isArray(stateObj.weeks)) return false;
   let removedAny = false;
-  const tombs = stateObj.deletedTaskTombstones;
+  const tombs = stateObj.deletedTaskTombstones || {};
   for (const week of stateObj.weeks) {
     for (const mod of (stateObj.modules ? stateObj.modules : [])) {
       const sName = mod.shortName;
@@ -162,6 +274,7 @@ function ensureStateCollections(stateObj) {
   if (!stateObj) return;
   if (!Array.isArray(stateObj.deletedGoogleTaskIds)) stateObj.deletedGoogleTaskIds = [];
   if (!Array.isArray(stateObj.deletedGoogleEventIds)) stateObj.deletedGoogleEventIds = [];
+  if (!Array.isArray(stateObj.deletedTasksHistory)) stateObj.deletedTasksHistory = [];
   if (!stateObj.deletedTaskTombstones || typeof stateObj.deletedTaskTombstones !== 'object') {
     stateObj.deletedTaskTombstones = {};
   }
@@ -211,6 +324,7 @@ function loadState() {
             const list = week.cells[mod.shortName] ? week.cells[mod.shortName] : [];
             list.forEach(item => {
               item.text = stripModuleBracketsFromText(item.text, mod.shortName);
+              if (typeof item.elapsedSec !== 'number') item.elapsedSec = 0;
             });
           }
         }
@@ -221,7 +335,6 @@ function loadState() {
   } catch (e) {
     console.warn('Konnte gespeicherten Status nicht laden, prüfe Hintergrund-Backup:', e);
   }
-
   const restored = restoreSilentBackgroundBackupIfNeeded();
   if (restored) {
     appState = restored;
@@ -229,7 +342,6 @@ function loadState() {
     purgeTombstonedTasksFromState(appState);
     return;
   }
-
   if (typeof INITIAL_DATA === 'undefined') {
     appState = {
       modules: [],
@@ -237,11 +349,11 @@ function loadState() {
       deletedGoogleTaskIds: [],
       deletedGoogleEventIds: [],
       deletedTaskTombstones: {},
+      deletedTasksHistory: [],
       deletedDocIds: {}
     };
     return;
   }
-
   appState = JSON.parse(JSON.stringify(INITIAL_DATA));
   ensureStateCollections(appState);
   saveState();
@@ -372,7 +484,6 @@ async function migrateLegacyDocsIfNeeded(db) {
       req.onerror = () => resolve([]);
     });
     if (legacyRecords.length === 0) return;
-
     for (const rec of legacyRecords) {
       let blob = rec.blob ? rec.blob : null;
       if (!blob && rec.dataUrl) {
@@ -420,18 +531,15 @@ async function putDocRecordInDB(docRecord, explicitBlob = null) {
   if (rawBlob) {
     blobToSave = await normalizeToMemoryBlob(rawBlob, docRecord.fileName ? docRecord.fileName : docRecord.title, docRecord.mimeType);
   }
-
   const cleanMeta = stripHeavyFieldsFromMeta(docRecord);
   if (blobToSave && blobToSave.size > 0) {
     cleanMeta.hasLocalFile = true;
     cleanMeta.sizeBytes = blobToSave.size ? blobToSave.size : (cleanMeta.sizeBytes ? cleanMeta.sizeBytes : 0);
   }
-
   if (appState && appState.deletedDocIds && appState.deletedDocIds[cleanMeta.id]) {
     delete appState.deletedDocIds[cleanMeta.id];
     saveState();
   }
-
   await new Promise((resolve, reject) => {
     const stores = (blobToSave && blobToSave.size > 0)
       ? [DOCS_META_STORE, DOCS_BLOB_STORE]
@@ -444,7 +552,6 @@ async function putDocRecordInDB(docRecord, explicitBlob = null) {
     tx.oncomplete = () => resolve();
     tx.onerror = (e) => reject(e.target.error);
   });
-
   const idx = cachedDocsList.findIndex(d => d.id === cleanMeta.id);
   if (idx !== -1) {
     cachedDocsList[idx] = cleanMeta;
@@ -463,7 +570,6 @@ async function getDocBlobFromDB(docId) {
       docMeta ? (docMeta.fileName ? docMeta.fileName : docMeta.title) : '',
       docMeta ? docMeta.mimeType : ''
     );
-
     const storedBlob = await new Promise((resolve) => {
       if (!db.objectStoreNames.contains(DOCS_BLOB_STORE)) return resolve(null);
       const tx = db.transaction(DOCS_BLOB_STORE, 'readonly');
@@ -478,11 +584,9 @@ async function getDocBlobFromDB(docId) {
       };
       req.onerror = () => resolve(null);
     });
-
     if (storedBlob && storedBlob.size > 0) {
       return storedBlob.type === expectedMime ? storedBlob : new Blob([storedBlob], { type: expectedMime });
     }
-
     const fallbackBlob = await new Promise((resolve) => {
       const storeNames = [DOCS_META_STORE];
       if (db.objectStoreNames.contains(LEGACY_DOCS_STORE)) storeNames.push(LEGACY_DOCS_STORE);
@@ -507,7 +611,6 @@ async function getDocBlobFromDB(docId) {
       };
       req.onerror = () => resolve(null);
     });
-
     if (fallbackBlob && fallbackBlob.size > 0) {
       return fallbackBlob.type === expectedMime ? fallbackBlob : new Blob([fallbackBlob], { type: expectedMime });
     }
@@ -536,7 +639,7 @@ async function deleteDocRecordFromDB(docId, recordTombstone = true) {
 }
 
 /* =========================================================
-   5. DATUM-HELFER & STATISTIK-BERECHNUNG
+   5. DATUM-HELFER & STATISTIK-BERECHNUNG (INKL. AKTUELLE WOCHE)
    ========================================================= */
 function parseWeekDates(weekLabel) {
   if (!weekLabel) return null;
@@ -603,9 +706,18 @@ function calculateStats() {
   let overallTotal = 0;
   let overallCompleted = 0;
   let overallInProgress = 0;
+
   if (!appState || !Array.isArray(appState.modules)) {
-    return { moduleStats, overallTotal: 0, overallCompleted: 0, overallInProgress: 0, overallPct: 0 };
+    return {
+      moduleStats,
+      overallTotal: 0,
+      overallCompleted: 0,
+      overallInProgress: 0,
+      overallPct: 0,
+      currentWeekStats: null
+    };
   }
+
   for (const mod of appState.modules) {
     moduleStats[mod.shortName] = {
       shortName: mod.shortName,
@@ -617,6 +729,7 @@ function calculateStats() {
       docCount: cachedDocsList.filter(d => d.module === mod.shortName).length
     };
   }
+
   for (const week of appState.weeks) {
     for (const mod of appState.modules) {
       const items = (week.cells && week.cells[mod.shortName]) ? week.cells[mod.shortName] : [];
@@ -633,10 +746,50 @@ function calculateStats() {
       }
     }
   }
+
   for (const mod of appState.modules) {
     const s = moduleStats[mod.shortName];
     s.pct = s.total > 0 ? Math.round((s.completed / s.total) * 100) : 0;
   }
+
   const overallPct = overallTotal > 0 ? Math.round((overallCompleted / overallTotal) * 100) : 0;
-  return { moduleStats, overallTotal, overallCompleted, overallInProgress, overallPct };
+
+  const foundWkIdx = findWeekIndexByDate(new Date());
+  const activeWkIdx = foundWkIdx !== -1 ? foundWkIdx : 0;
+  const cwObj = appState.weeks[activeWkIdx];
+  let cwTotal = 0;
+  let cwCompleted = 0;
+  let cwInProgress = 0;
+  let cwElapsedSec = 0;
+
+  if (cwObj) {
+    for (const mod of appState.modules) {
+      const items = (cwObj.cells && cwObj.cells[mod.shortName]) ? cwObj.cells[mod.shortName] : [];
+      for (const item of items) {
+        cwTotal++;
+        cwElapsedSec += Number(item.elapsedSec) || 0;
+        if (item.done) cwCompleted++;
+        else if (item.inProgress) cwInProgress++;
+      }
+    }
+  }
+
+  const currentWeekStats = cwObj ? {
+    weekIdx: activeWkIdx,
+    weekLabel: cwObj.weekLabel.replace(/\n/g, ' '),
+    total: cwTotal,
+    completed: cwCompleted,
+    inProgress: cwInProgress,
+    elapsedSec: cwElapsedSec,
+    pct: cwTotal > 0 ? Math.round((cwCompleted / cwTotal) * 100) : 0
+  } : null;
+
+  return {
+    moduleStats,
+    overallTotal,
+    overallCompleted,
+    overallInProgress,
+    overallPct,
+    currentWeekStats
+  };
 }

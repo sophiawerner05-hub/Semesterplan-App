@@ -1,10 +1,10 @@
 /* =========================================================
    UNTERPROGRAMM 7: GOOGLE DRIVE DOKUMENTEN- & SNAPSHOT-SYNC
-   INKL. UTF-8-BYTE-SCHUTZ, TASK-HASH & SNAPSHOT-MERGE (drive-sync.js)
+   INKL. UTF-8-BYTE-SCHUTZ, TASK-HASH, LÖSCH-SPERREN & SNAPSHOT-MERGE
+   (drive-sync.js)
    ========================================================= */
 var DRIVE_SYNC_FOLDER_NAME = 'Semesterplan_App_Sync';
 var DRIVE_STATE_SNAPSHOT_PREFIX = 'semesterplan_sync_snapshot';
-
 var cachedDriveFolderId = null;
 var isDriveSyncInProgress = false;
 var autoDriveSyncTimer = null;
@@ -14,7 +14,7 @@ function scheduleAutoDriveSync(delayMs = 1200) {
   if (typeof isGoogleConnected !== 'function' || !isGoogleConnected()) return;
   if (autoDriveSyncTimer) clearTimeout(autoDriveSyncTimer);
   autoDriveSyncTimer = setTimeout(() => {
-    autoDriveSyncTimer = null; 
+    autoDriveSyncTimer = null;
     if (isDriveSyncInProgress) {
       pendingDriveResyncRequested = true;
     } else {
@@ -24,8 +24,12 @@ function scheduleAutoDriveSync(delayMs = 1200) {
 }
 
 async function triggerManualDriveSync() {
+  if (typeof triggerUnifiedSync === 'function') {
+    await triggerUnifiedSync(false);
+    return;
+  }
   if (typeof isGoogleConnected !== 'function' || !isGoogleConnected()) {
-    showToast('🔗 Verbinde mit Google Account für Drive-Synchronisation...');
+    showToast('🔗 Verbinde mit Google Account für Synchronisation...');
     if (typeof connectGoogleLive === 'function') connectGoogleLive();
     return;
   }
@@ -57,7 +61,6 @@ function utf8ByteSafePropValue(keyName, rawValue, maxTotalBytes = 120) {
   const maxValBytes = Math.max(10, maxTotalBytes - keyBytes);
   const str = String(rawValue ?? '');
   if (encoder.encode(str).length <= maxValBytes) return str;
-
   let out = '';
   let usedBytes = 0;
   for (const ch of str) {
@@ -87,14 +90,9 @@ function buildDriveAppProperties(docRecord) {
   };
 }
 
-/* =========================================================
-   SPEICHERSCHONENDER BLOB-UPLOAD ZU GOOGLE DRIVE
-   ========================================================= */
 async function uploadLocalDocToGoogleDrive(docRecord, existingDriveFiles = null) {
   if (!googleAccessToken || isCurrentActionCancelled()) return false;
-
   const folderId = await ensureDriveSyncFolder();
-
   let matchingDriveCopies = [];
   if (Array.isArray(existingDriveFiles)) {
     matchingDriveCopies = existingDriveFiles.filter(df =>
@@ -104,7 +102,6 @@ async function uploadLocalDocToGoogleDrive(docRecord, existingDriveFiles = null)
        (df.appProperties?.spModule ? df.appProperties.spModule : '') === docRecord.module)
     );
   }
-
   if (matchingDriveCopies.length >= 2) {
     matchingDriveCopies.sort((a, b) => new Date(a.modifiedTime ? a.modifiedTime : 0) - new Date(b.modifiedTime ? b.modifiedTime : 0));
     docRecord.driveFileId = matchingDriveCopies[0].id;
@@ -120,38 +117,31 @@ async function uploadLocalDocToGoogleDrive(docRecord, existingDriveFiles = null)
     }
     return false;
   }
-
   if (docRecord.driveFileId) {
     if (docRecord.needsDriveUpdate) {
       await syncSingleDocMetadataToDrive(docRecord);
     }
     return false;
   }
-
   const fileBlob = await getDocBlobFromDB(docRecord.id);
   if (!fileBlob) return false;
-
   const metadata = {
     name: docRecord.fileName ? docRecord.fileName : (docRecord.title ? docRecord.title : 'Dokument.pdf'),
     parents: [folderId],
     appProperties: buildDriveAppProperties(docRecord)
   };
-
   const form = new FormData();
   form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
   form.append('file', fileBlob, metadata.name);
-
   const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', {
     method: 'POST',
     headers: { 'Authorization': `Bearer ${googleAccessToken}` },
     body: form,
     signal: getActiveAbortSignal()
   });
-
   if (res.status === 401) {
     throw new Error('Google-Sitzung abgelaufen (401). Bitte neu verbinden.');
   }
-
   if (res.ok) {
     const uploaded = await res.json();
     docRecord.driveFileId = uploaded.id;
@@ -191,7 +181,6 @@ async function ensureDriveDocContentLoaded(docRecord) {
   const existingBlob = await getDocBlobFromDB(docRecord.id);
   if (existingBlob) return existingBlob;
   if (!docRecord.driveFileId || !googleAccessToken) return null;
-
   const response = await fetch(`https://www.googleapis.com/drive/v3/files/${docRecord.driveFileId}?alt=media`, {
     headers: { 'Authorization': `Bearer ${googleAccessToken}` },
     signal: getActiveAbortSignal()
@@ -203,18 +192,13 @@ async function ensureDriveDocContentLoaded(docRecord) {
   return blob;
 }
 
-/* =========================================================
-   SNAPSHOT-LESEN & -SCHREIBEN
-   ========================================================= */
 async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
   if (!googleAccessToken || !appState || isCurrentActionCancelled()) return false;
   const snapshots = (existingDriveFiles ? existingDriveFiles : [])
     .filter(f => (f.name ? f.name : '').startsWith(DRIVE_STATE_SNAPSHOT_PREFIX))
     .sort((a, b) => new Date(b.modifiedTime ? b.modifiedTime : 0) - new Date(a.modifiedTime ? a.modifiedTime : 0));
-
   if (snapshots.length === 0) return false;
   const latestSnapshotFile = snapshots[0];
-
   try {
     const res = await fetch(`https://www.googleapis.com/drive/v3/files/${latestSnapshotFile.id}?alt=media`, {
       headers: { 'Authorization': `Bearer ${googleAccessToken}` },
@@ -223,7 +207,6 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
     if (!res.ok) return false;
     const snap = await res.json();
     if (!snap || typeof snap !== 'object') return false;
-
     let anyStateChanged = false;
     ensureStateCollections(appState);
 
@@ -231,6 +214,17 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
       for (const [sig, ts] of Object.entries(snap.deletedTaskTombstones)) {
         if (!appState.deletedTaskTombstones[sig] || ts > appState.deletedTaskTombstones[sig]) {
           appState.deletedTaskTombstones[sig] = ts;
+          anyStateChanged = true;
+        }
+      }
+    }
+
+    if (Array.isArray(snap.deletedTasksHistory)) {
+      for (const histEntry of snap.deletedTasksHistory) {
+        if (!histEntry || !histEntry.restoreId) continue;
+        const exists = appState.deletedTasksHistory.some(h => h.restoreId === histEntry.restoreId);
+        if (!exists) {
+          appState.deletedTasksHistory.push(histEntry);
           anyStateChanged = true;
         }
       }
@@ -256,19 +250,18 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
     if (Array.isArray(snap.weeks) && Array.isArray(appState.weeks)) {
       const snapUpdated = Number(snap.stateLastUpdated ? snap.stateLastUpdated : (snap.syncedAt ? snap.syncedAt : 0));
       const localUpdated = Number(appState.lastUpdated ? appState.lastUpdated : 0);
-
       for (let wIdx = 0; wIdx < appState.weeks.length; wIdx++) {
         const localWeek = appState.weeks[wIdx];
         const snapWeek = snap.weeks.find(w => w.id === localWeek.id) || snap.weeks[wIdx];
         if (!snapWeek || !snapWeek.cells) continue;
-
         for (const mod of appState.modules) {
           const sName = mod.shortName;
-          const localItems = localWeek.cells[sName] ? localWeek.cells[sName] : [];
+          const localItems = (localWeek.cells[sName] ? localWeek.cells[sName] : []).filter(
+            it => !isTaskTombstoned(sName, localWeek.id, it.text)
+          );
           const snapItems = (snapWeek.cells[sName] ? snapWeek.cells[sName] : []).filter(
             it => !isTaskTombstoned(sName, localWeek.id, it.text)
           );
-
           if (snapUpdated > localUpdated) {
             for (const sItem of snapItems) {
               const normSnap = normalizeTaskTextForMatch(sItem.text, sName);
@@ -276,10 +269,16 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
               if (!existingLocal) {
                 localItems.push({ ...sItem });
                 anyStateChanged = true;
-              } else if (existingLocal.done !== sItem.done || existingLocal.inProgress !== sItem.inProgress) {
-                existingLocal.done = sItem.done;
-                existingLocal.inProgress = sItem.inProgress;
-                anyStateChanged = true;
+              } else {
+                if (existingLocal.done !== sItem.done || existingLocal.inProgress !== sItem.inProgress) {
+                  existingLocal.done = sItem.done;
+                  existingLocal.inProgress = sItem.inProgress;
+                  anyStateChanged = true;
+                }
+                if (Number(sItem.elapsedSec || 0) > Number(existingLocal.elapsedSec || 0)) {
+                  existingLocal.elapsedSec = Number(sItem.elapsedSec || 0);
+                  anyStateChanged = true;
+                }
               }
             }
           }
@@ -299,7 +298,6 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
           const snapDocTime = Number(sa.updatedAt ? sa.updatedAt : 0);
           const localDocTime = Number(localDoc.updatedAt ? localDoc.updatedAt : (localDoc.uploadedAt ? localDoc.uploadedAt : 0));
           const isMissingAssignment = !localDoc.taskText && sa.taskText;
-
           if (snapDocTime > localDocTime || isMissingAssignment) {
             localDoc.module = sa.module ? sa.module : localDoc.module;
             localDoc.category = sa.category ? sa.category : localDoc.category;
@@ -332,15 +330,14 @@ async function saveSyncSnapshotOverwriteOldest(folderId, existingDriveFiles) {
   const snapshots = (existingDriveFiles ? existingDriveFiles : [])
     .filter(f => (f.name ? f.name : '').startsWith(DRIVE_STATE_SNAPSHOT_PREFIX))
     .sort((a, b) => new Date(a.modifiedTime ? a.modifiedTime : 0) - new Date(b.modifiedTime ? b.modifiedTime : 0));
-
   ensureStateCollections(appState);
-
   const snapshotPayload = {
     syncedAt: Date.now(),
     stateLastUpdated: appState.lastUpdated ? appState.lastUpdated : Date.now(),
     modules: appState.modules,
     weeks: appState.weeks,
     deletedTaskTombstones: appState.deletedTaskTombstones ? appState.deletedTaskTombstones : {},
+    deletedTasksHistory: appState.deletedTasksHistory ? appState.deletedTasksHistory : [],
     deletedDocIds: appState.deletedDocIds ? appState.deletedDocIds : {},
     docAssignments: cachedDocsList.map(d => ({
       id: d.id,
@@ -357,9 +354,7 @@ async function saveSyncSnapshotOverwriteOldest(folderId, existingDriveFiles) {
       updatedAt: d.updatedAt ? d.updatedAt : (d.uploadedAt ? d.uploadedAt : 0)
     }))
   };
-
   const blob = new Blob([JSON.stringify(snapshotPayload)], { type: 'application/json' });
-
   if (snapshots.length >= 2) {
     const oldestSnapshot = snapshots[0];
     const form = new FormData();
@@ -406,31 +401,24 @@ function resolveFullTaskTextByHash(moduleName, weekLabelOneLine, taskHash, fallb
   return fallbackTaskText;
 }
 
-/* =========================================================
-   HAUPTFUNKTION: INKREMENTELLE DRIVE-SYNCHRONISATION
-   ========================================================= */
 async function syncDocumentsWithGoogleDrive(silent = true) {
   if (!googleAccessToken || isDriveSyncInProgress) return;
   isDriveSyncInProgress = true;
   if (!silent) {
-    startCancelableOperation('Synchronisiere Dokumente & Zuordnungen mit Google Drive...');
+    startCancelableOperation('Synchronisiere Dokumente & Snapshot mit Google Drive...');
   }
   try {
     const folderId = await ensureDriveSyncFolder();
     if (isCurrentActionCancelled()) return;
-
     const q = encodeURIComponent(`'${folderId}' in parents and trashed = false`);
     const fields = encodeURIComponent('files(id,name,mimeType,size,webViewLink,appProperties,createdTime,modifiedTime)');
     const driveData = await googleApiFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=${fields}&pageSize=250`);
     const allDriveFiles = (driveData && driveData.files) ? driveData.files : [];
     const docDriveFiles = allDriveFiles.filter(f => !(f.name ? f.name : '').startsWith(DRIVE_STATE_SNAPSHOT_PREFIX));
-
     let uploadedNewCount = 0;
     let updatedMetaCount = 0;
     let pulledCount = 0;
-
     const snapshotMerged = await pullAndMergeLatestDriveSnapshot(allDriveFiles);
-
     const docsToUpload = cachedDocsList.filter(d => !d.driveFileId && d.hasLocalFile);
     let currentUploadIdx = 0;
 
@@ -456,23 +444,19 @@ async function syncDocumentsWithGoogleDrive(silent = true) {
     }
 
     const deletedDocsMap = (appState && appState.deletedDocIds) ? appState.deletedDocIds : {};
-
     for (const df of docDriveFiles) {
       if (isCurrentActionCancelled()) break;
       const props = df.appProperties ? df.appProperties : {};
       const docIdFromProps = props.spDocId ? props.spDocId : `doc_drive_${df.id}`;
-
       if (deletedDocsMap[docIdFromProps]) {
         await deleteDocFromGoogleDrive(df.id);
         continue;
       }
-
       const existingLocal = cachedDocsList.find(d =>
         d.driveFileId === df.id ||
         (props.spDocId && d.id === props.spDocId) ||
         (d.module === props.spModule && (d.fileName ? d.fileName : '').toLowerCase() === (df.name ? df.name : '').toLowerCase())
       );
-
       if (existingLocal) {
         if (!existingLocal.driveFileId) {
           existingLocal.driveFileId = df.id;
@@ -486,7 +470,6 @@ async function syncDocumentsWithGoogleDrive(silent = true) {
             const modName = props.spModule ? props.spModule : existingLocal.module;
             const wkLabel = normalizeWeekLabelOneLine(props.spWeekLabel !== undefined ? props.spWeekLabel : existingLocal.weekLabel);
             const fullTask = resolveFullTaskTextByHash(modName, wkLabel, props.spTaskHash, props.spTaskText !== undefined ? props.spTaskText : existingLocal.taskText);
-
             existingLocal.module = modName;
             existingLocal.category = props.spCategory ? props.spCategory : existingLocal.category;
             existingLocal.weekLabel = wkLabel;
@@ -502,13 +485,11 @@ async function syncDocumentsWithGoogleDrive(silent = true) {
         }
         continue;
       }
-
       const guess = analyzeFileForSmartSorting(df.name, props.spModule, props.spCategory, props.spWeekLabel, props.spTaskText, true);
       const targetMod = props.spModule ? props.spModule : guess.module;
       const targetWk = normalizeWeekLabelOneLine(props.spWeekLabel !== undefined ? props.spWeekLabel : guess.weekLabel);
       const rawTask = props.spTaskText !== undefined ? props.spTaskText : guess.taskText;
       const fullTask = resolveFullTaskTextByHash(targetMod, targetWk, props.spTaskHash, rawTask);
-
       const newDoc = {
         id: docIdFromProps,
         driveFileId: df.id,
@@ -535,14 +516,9 @@ async function syncDocumentsWithGoogleDrive(silent = true) {
     if (!isCurrentActionCancelled()) {
       await saveSyncSnapshotOverwriteOldest(folderId, allDriveFiles);
     }
-
     if (uploadedNewCount > 0 || pulledCount > 0 || updatedMetaCount > 0 || snapshotMerged) {
       await refreshDocsCache();
       if (typeof renderAll === 'function') renderAll();
-    }
-
-    if (!silent && !isCurrentActionCancelled()) {
-      showToast(`☁️ Drive Sync fertig: ${uploadedNewCount} neu hochgeladen, ${pulledCount} geladen, ${updatedMetaCount} aktualisiert.`);
     }
   } catch (e) {
     if (e.name !== 'AbortError') {
@@ -559,9 +535,6 @@ async function syncDocumentsWithGoogleDrive(silent = true) {
   }
 }
 
-/* =========================================================
-   DIREKTER DOKUMENTEN-IMPORT AUS GOOGLE DRIVE (PICKER-MODAL)
-   ========================================================= */
 async function openGoogleDrivePickerModal() {
   if (typeof isGoogleConnected !== 'function' || !isGoogleConnected()) {
     showToast('🔗 Bitte verbinde zuerst kurz dein Google-Konto.');
@@ -632,13 +605,11 @@ async function importFileFromGoogleDrive(driveId, fileName, mimeType, sizeBytes,
     const fallbackCat = document.getElementById('docCategorySelect')?.value || (docsCatFilter && docsCatFilter !== 'all' ? docsCatFilter : '');
     const fallbackWeek = document.getElementById('docWeekSelect')?.value || '';
     const preTask = window._preselectedUploadTaskText || '';
-
     const hasExplicitPreselection = Boolean(fallbackMod || fallbackCat || fallbackWeek || preTask);
     const guess = analyzeFileForSmartSorting(fileName, fallbackMod, fallbackCat, fallbackWeek, preTask, hasExplicitPreselection);
     const cleanWk = normalizeWeekLabelOneLine(guess.weekLabel ? guess.weekLabel : '');
     const cleanTask = stripModuleBracketsFromText(guess.taskText ? guess.taskText : '', guess.module);
     const nextOrd = getNextSortOrderInScope(guess.module, cleanWk, cleanTask);
-
     const newDoc = {
       id: `doc_drive_${driveId}`,
       driveFileId: driveId,

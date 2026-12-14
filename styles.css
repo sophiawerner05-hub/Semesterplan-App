@@ -19,7 +19,7 @@
   --warning-text: #B03A2E;
   --text-main: #2C3E50;
   --text-muted: #6C7A89;
-  --bg-page: #FAF6F6; 
+  --bg-page: #FAF6F6;
   --white: #FFFFFF;
   --card-bg: #FFFFFF;
   --task-bg: rgba(255, 255, 255, 0.95);
@@ -281,7 +281,6 @@ body {
 .ios-dynamic-island {
   display: none !important;
 }
-
 .global-loader {
   position: fixed;
   top: max(14px, env(safe-area-inset-top));
@@ -337,7 +336,6 @@ body {
 @keyframes spinRing {
   to { transform: rotate(360deg); }
 }
-
 .swipe-sync-indicator {
   position: fixed;
   top: 0;
@@ -744,7 +742,7 @@ header {
 }
 
 /* =========================================================
-   6. CONTAINER, STATUS STRIP & DASHBOARD-MODULRASTER
+   6. CONTAINER, STATUS STRIP, AKTUELLE WOCHE RING, POMODORO & DASHBOARD
    ========================================================= */
 .container {
   max-width: 1440px;
@@ -757,7 +755,7 @@ header {
   border: 1px solid var(--primary-border);
   border-radius: var(--radius);
   padding: 12px 16px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
@@ -791,6 +789,106 @@ header {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* POMODORO TIMER LEISTE */
+.pomodoro-bar {
+  background: var(--card-bg);
+  border: 1px solid var(--primary-border);
+  border-left: 5px solid var(--primary-dark);
+  border-radius: var(--radius);
+  padding: 10px 16px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow);
+}
+.pomodoro-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pomodoro-badge {
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.pomodoro-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.35rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+  letter-spacing: 0.5px;
+}
+.pomodoro-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* AKTUELLE WOCHE FORTSCHRITTSKREIS + BALKEN */
+.current-week-progress-card {
+  grid-column: 1 / -1;
+  background: var(--card-bg);
+  border: 1px solid var(--primary-border);
+  border-left: 5px solid var(--primary);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  box-shadow: var(--shadow);
+}
+.cw-ring {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: conic-gradient(var(--primary) calc(var(--cw-pct, 0) * 1%), var(--primary-border) 0);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  position: relative;
+}
+.cw-ring::after {
+  content: "";
+  position: absolute;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--card-bg);
+}
+.cw-ring span {
+  position: relative;
+  z-index: 1;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
+.cw-details {
+  flex: 1;
+  min-width: 200px;
+}
+.cw-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  margin-bottom: 6px;
+}
+
 .dashboard-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -971,9 +1069,6 @@ header {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
-
-/* WICHTIG: Kein overflow-x: auto auf Desktop, damit position: sticky der Modulnamen
-   beim Runterscrollen bis ganz unten am Browserfenster kleben bleibt! */
 .table-wrapper {
   background: var(--card-bg);
   border-radius: var(--radius);
@@ -1130,6 +1225,10 @@ td.completed-cell {
   text-decoration: line-through;
   color: var(--text-muted);
 }
+.task-item.timer-running {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-border);
+}
 .task-main-row {
   display: flex;
   align-items: flex-start;
@@ -1163,6 +1262,39 @@ td.completed-cell {
   hyphens: auto;
   line-height: 1.38;
   font-size: 0.82rem;
+}
+.task-timer-btn {
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
+  color: var(--primary-dark);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: all 0.15s;
+}
+.task-timer-btn:hover,
+.task-timer-btn.active {
+  background: var(--primary);
+  color: #FFFFFF;
+  border-color: var(--primary);
+}
+.task-time-badge {
+  display: inline-block;
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: var(--primary-dark);
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  margin-left: 4px;
+  vertical-align: middle;
 }
 
 /* Drei-Punkte-Menü (⋮ / ⋯) für Aufgaben & Dokumente */
@@ -1203,7 +1335,7 @@ td.completed-cell {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
-  min-width: 225px;
+  min-width: 235px;
   background: var(--card-bg);
   border: 1px solid var(--primary-border);
   border-radius: 10px;
@@ -1218,21 +1350,18 @@ td.completed-cell {
 .doc-dropdown-menu.open {
   display: flex;
 }
-/* Hebt die aktive Zeile, Zelle und Karte über alle Nachbarspalten/-zeilen, sobald ein Menü offen ist */
 tr:has(.task-dropdown-menu.open),
 tr:has(.doc-dropdown-menu.open),
 tr.menu-open-row {
   position: relative;
   z-index: 180 !important;
 }
-
 td:has(.task-dropdown-menu.open),
 td:has(.doc-dropdown-menu.open),
 td.menu-open-cell {
   position: relative;
   z-index: 185 !important;
 }
-
 .task-item:has(.task-dropdown-menu.open),
 .task-item:has(.doc-dropdown-menu.open),
 .task-item.menu-open-parent,
@@ -1242,12 +1371,10 @@ td.menu-open-cell {
 .doc-compact-item.menu-open-parent {
   z-index: 300 !important;
 }
-
 .task-doc-chip-group:has(.doc-dropdown-menu.open),
 .task-doc-chip-group.menu-open-parent {
   z-index: 310 !important;
 }
-
 .task-dropdown-menu.open,
 .doc-dropdown-menu.open {
   display: flex;
@@ -1281,7 +1408,6 @@ td.menu-open-cell {
 .task-menu-item.danger-item:hover {
   background: var(--warning-bg);
 }
-
 .testat-tag,
 .inprogress-tag {
   display: inline-block;
@@ -1300,7 +1426,7 @@ td.menu-open-cell {
   border: 1px solid var(--inprogress-border);
 }
 
-/* Dokument-Chips inkl. Drag-Reorder-Markierung für Dokumente ohne Aufgabe */
+/* Dokument-Chips */
 .task-docs-row {
   display: flex;
   flex-wrap: wrap;
@@ -1387,7 +1513,6 @@ td.menu-open-cell {
   text-overflow: ellipsis;
   max-width: 145px;
 }
-
 .task-folder-box {
   width: 100%;
   margin-top: 3px;
@@ -1634,7 +1759,6 @@ tr.summary-bar-row td:first-child {
   flex-shrink: 0;
   align-items: center;
 }
-
 .dropzone-large {
   width: 100%;
   min-height: 175px;
@@ -1825,7 +1949,8 @@ tr.summary-bar-row td:first-child {
 .pdf-render-target .task-menu-wrapper,
 .pdf-render-target .doc-menu-wrapper,
 .pdf-render-target .chip-dots-btn,
-.pdf-render-target .drag-handle {
+.pdf-render-target .drag-handle,
+.pdf-render-target .task-timer-btn {
   display: none !important;
 }
 .pdf-custom-header {
@@ -1910,8 +2035,6 @@ tr.summary-bar-row td:first-child {
   flex-wrap: wrap;
   flex-shrink: 0;
 }
-
-/* Optimierte Dokument-Vorschau (insb. für Handy & iPad) */
 .doc-preview-modal-body {
   padding: 10px !important;
   min-height: 68vh;
@@ -1946,7 +2069,6 @@ tr.summary-bar-row td:first-child {
   overflow: auto;
   -webkit-overflow-scrolling: touch;
 }
-
 .modal-hint {
   font-size: 0.86rem;
   color: var(--text-muted);
@@ -2279,7 +2401,6 @@ body.iphone-view-mode .ios-bottom-nav {
   font-size: 1.1rem;
   font-weight: 700;
 }
-
 body.iphone-view-mode.mobile-compact-view tbody tr,
 body.iphone-view-mode.mobile-compact-view thead tr.general-docs-row,
 body.iphone-view-mode.landscape-mode tbody tr,
@@ -2300,7 +2421,6 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
 
 /* =========================================================
    13. NATIVES SMARTPHONE-LAYOUT AUF ECHTEN HANDYS (<= 768px)
-       INKL. VOLLBILD-DOKUMENTVORSCHAU
    ========================================================= */
 @media (max-width: 768px) {
   body,
@@ -2485,8 +2605,6 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
   body.mobile-compact-view .task-doc-chip-title {
     max-width: 95px;
   }
-
-  /* VOLLBILD-DOKUMENTVORSCHAU AUF DEM HANDY */
   #docPreviewModal.modal-backdrop {
     padding: 0 !important;
   }
@@ -2514,7 +2632,6 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
     padding: 10px 12px calc(12px + env(safe-area-inset-bottom)) 12px;
     justify-content: space-between;
   }
-
   .ios-bottom-nav {
     display: flex !important;
     justify-content: space-around;
@@ -2582,6 +2699,8 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
   .doc-menu-wrapper,
   .chip-dots-btn,
   .drag-handle,
+  .task-timer-btn,
+  .pomodoro-bar,
   .modal-backdrop,
   .ios-bottom-nav,
   .side-drawer,

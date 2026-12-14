@@ -5,20 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <title>Semesterplan App – WiSe 26/27</title>
   <link rel="stylesheet" href="styles.css">
-  <!-- Offizielle Google Identity Services Bibliothek für OAuth2 -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <!-- html2pdf für direkten farbigen PDF-Download -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
 </head>
 <body>
   <!-- GLOBALER LADEKREIS (SPINNER) INKL. ABBRECHEN-TASTE FÜR LAUFENDE AKTIONEN -->
   <div id="globalLoadingIndicator" class="global-loader" role="status" aria-live="polite">
     <div class="spinner-ring"></div>
-    <span id="globalLoadingText">Lädt...</span> 
+    <span id="globalLoadingText">Lädt...</span>
     <button type="button" class="loader-cancel-btn" onclick="cancelCurrentRunningAction()" title="Gerade ausgeführte Aktion sofort abbrechen">
       ✖ Abbrechen
     </button>
-  </div> 
+  </div>
 
   <!-- SWIPE-TO-SYNC BANNER FÜR IPAD & HANDY -->
   <div id="swipeSyncIndicator" class="swipe-sync-indicator">
@@ -59,22 +57,22 @@
         <button class="drawer-item" onclick="toggleMobileLayoutStyle(); closeSideDrawer();">
           <span>📐</span> <span id="drawerMobileLayoutLabel">Handy-Ansicht: Kompakt ⇄ Liste</span>
         </button>
-        <button class="drawer-item" onclick="closeSideDrawer(); triggerManualDriveSync();">
-          <span>☁️</span> <span>Google Drive jetzt synchronisieren</span>
-        </button>
         <button class="drawer-item" onclick="closeSideDrawer(); handleGooglePrimaryClick();">
-          <span>🔄</span> <span>Tasks &amp; Kalender synchronisieren</span>
+          <span>🔄</span> <span>Google Sync (Drive, Tasks &amp; Kalender)</span>
         </button>
 
         <div class="drawer-section-title">Weitere Aktionen</div>
         <button class="drawer-item" onclick="closeSideDrawer(); openTaskModal();">
           <span>➕</span> <span>Neue Aufgabe anlegen</span>
         </button>
+        <button class="drawer-item" onclick="closeSideDrawer(); openDeletedTasksModal();">
+          <span>♻️</span> <span>Gelöschte Aufgaben wiederherstellen</span>
+        </button>
         <button class="drawer-item" onclick="closeSideDrawer(); openUploadDocModal();">
           <span>📤</span> <span>Dokumente hochladen (Drag &amp; Drop)</span>
         </button>
         <button class="drawer-item" onclick="closeSideDrawer(); openGoogleDrivePickerModal();">
-          <span>📂</span> <span>Aus Google Drive importieren</span>
+          <span>☁️</span> <span>Aus Google Drive importieren</span>
         </button>
         <button class="drawer-item" onclick="closeSideDrawer(); openPdfModal();">
           <span>🖨️</span> <span>Farbiger PDF-Export</span>
@@ -114,14 +112,11 @@
             </div>
             <div class="brand-subtitle">Synchron mit Google Tasks, Kalender, Gmail &amp; Google-Drive-Dokumentenspeicher</div>
           </div>
-          <!-- HANDY-UMSCHALTER IM STICKY HEADER: LÄUFT BEIM SCROLLEN IMMER MIT -->
           <button type="button" class="mobile-view-mode-btn" id="mobileHeaderLayoutBtn" onclick="toggleMobileLayoutStyle()" title="Zwischen Kompakt-Ansicht und Listen-Ansicht wechseln">
             📐 Kompakt
           </button>
         </div>
-
         <div class="action-bar">
-          <!-- FARBDESIGN-AUSWAHL MIT VORSCHAU -->
           <div class="theme-dropdown-container" id="themeDropdownContainer">
             <button type="button" class="btn btn-header theme-trigger-btn" onclick="toggleThemeMenu(event)" title="Farbdesign mit Vorschau wählen">
               <span class="theme-preview-dots" id="currentThemeDots">
@@ -136,14 +131,12 @@
           </div>
 
           <button class="btn btn-header" onclick="openTaskModal()" title="Neue Aufgabe anlegen">➕ Neue Aufgabe</button>
+          <button class="btn btn-header" onclick="openDeletedTasksModal()" title="Gelöschte Aufgaben anzeigen &amp; wiederherstellen">♻️ Gelöschte</button>
           <button class="btn btn-header" onclick="openUploadDocModal()" title="Dokumente hochladen">📁 + Dokument</button>
-          <button class="btn btn-header" id="headerDriveSyncBtn" onclick="triggerManualDriveSync()" title="Neue Dokumente direkt mit Google Drive synchronisieren">
-            ☁️ Drive Sync
-          </button>
 
-          <!-- VEREINTER GOOGLE SYNC & KOPPLUNG BUTTON -->
+          <!-- EINZIGER VEREINTER GOOGLE SYNC BUTTON (DRIVE, TASKS & KALENDER) -->
           <div class="google-btn-group">
-            <button class="btn btn-header google-main-btn" onclick="handleGooglePrimaryClick()" id="googleMainBtn" title="Google Live-Sync (Tasks, Kalender, Gmail &amp; Drive)">
+            <button class="btn btn-header google-main-btn" onclick="handleGooglePrimaryClick()" id="googleMainBtn" title="Einheitlicher Sync (Google Drive, Tasks, Kalender &amp; Gmail)">
               <svg class="google-svg-icon" viewBox="0 0 24 24" width="16" height="16">
                 <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
                 <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
@@ -168,7 +161,6 @@
           <span id="overallStatusText" class="overall-status-text"></span>
         </div>
         <div class="quick-links">
-          <button class="btn btn-outline btn-sm" onclick="triggerManualDriveSync()" title="Google Drive jetzt synchronisieren">☁️ Drive Sync</button>
           <a href="https://calendar.google.com/calendar/r" target="_blank" rel="noopener" class="btn btn-outline btn-sm">📅 Kalender</a>
           <a href="https://tasks.google.com/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">✅ Tasks</a>
           <a href="https://drive.google.com/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">📂 Drive</a>
@@ -179,7 +171,31 @@
         </div>
       </div>
 
-      <!-- DASHBOARD PROGRESS CARDS -->
+      <!-- POMODORO TIMER & ZEITERFASSUNG LEISTE -->
+      <div class="pomodoro-bar no-print" id="pomodoroTimerBar">
+        <div class="pomodoro-left">
+          <span class="pomodoro-badge" id="pomodoroStatusLabel">🎯 Fokus-Phase</span>
+          <span class="pomodoro-time" id="pomodoroDisplay">25:00</span>
+          <select id="pomodoroPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
+            <option value="25_5">25 / 5 Min. (Klassisch)</option>
+            <option value="50_10">50 / 10 Min. (Deep Work)</option>
+            <option value="15_3">15 / 3 Min. (Kurz-Sprint)</option>
+            <option value="45_15">45 / 15 Min. (Intensiv)</option>
+          </select>
+          <select id="pomodoroTaskSelect" class="select-box" onchange="onPomodoroTaskSelectChange(this.value)" title="Aufgabe für Zeiterfassung verknüpfen">
+            <option value="">– Keine Aufgabe verknüpft –</option>
+          </select>
+        </div>
+        <div class="pomodoro-controls">
+          <button type="button" class="btn btn-primary btn-sm" id="pomodoroStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="resetPomodoroTimer()">↺ Reset</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('longBreak')">🌿 Lange Pause</button>
+        </div>
+      </div>
+
+      <!-- DASHBOARD PROGRESS CARDS (INKL. AKTUELLE WOCHE KREIS & BALKEN) -->
       <div class="dashboard-grid" id="dashboardCards"></div>
 
       <!-- TOOLBAR & TABS -->
@@ -264,7 +280,6 @@
                 <option value="Testat / Praktikum">🔬 Testat / Praktikum</option>
                 <option value="Klausur / Zusammenfassung">🎓 Klausur / Zusammenfassung</option>
               </select>
-              <button class="btn btn-outline" onclick="triggerManualDriveSync()" title="Neue Dateien &amp; Kategorien mit Google Drive abgleichen">☁️ Drive Sync</button>
               <button class="btn btn-outline" onclick="openGoogleDrivePickerModal()">📂 Aus Google Drive</button>
               <button class="btn btn-primary" onclick="openUploadDocModal()">📤 Dokumente hochladen</button>
             </div>
@@ -286,7 +301,7 @@
           <div class="email-auto-info no-print">
             <label class="checkbox-label">
               <input type="checkbox" id="autoWeeklyEmailCheck" checked onchange="toggleAutoWeeklyEmail(this.checked)">
-              <span><strong>Automatischer wöchentlicher Versand aktiv:</strong> Sendet jeden Sonntag (bzw. beim ersten Öffnen der neuen Woche) automatisch dein Briefing per Gmail API.</span>
+              <span><strong>Automatischer wöchentlicher Versand aktiv:</strong> Gleicht vor dem Versand aktuelle offene Aufgaben ab und sendet das Briefing automatisch per Gmail API.</span>
             </label>
             <small id="lastAutoEmailInfo" style="display:block; margin-top:4px; color:var(--text-muted);"></small>
           </div>
@@ -378,7 +393,7 @@
     </div>
   </div>
 
-  <!-- MODAL 2: DOKUMENT-HOCHLADEFENSTER (MIT DIREKTER NAMENSVERGABE BEI DER KATEGORIE-AUSWAHL) -->
+  <!-- MODAL 2: DOKUMENT-HOCHLADEFENSTER -->
   <div class="modal-backdrop" id="uploadDocModal">
     <div class="modal modal-large">
       <div class="modal-header">
@@ -445,7 +460,7 @@
     </div>
   </div>
 
-  <!-- MODAL 3: DOKUMENT-VORSCHAU (WIEDERHERGESTELLT!) -->
+  <!-- MODAL 3: DOKUMENT-VORSCHAU -->
   <div class="modal-backdrop" id="docPreviewModal">
     <div class="modal modal-large">
       <div class="modal-header">
@@ -535,13 +550,31 @@
           </label>
         </div>
         <div class="sync-action-box">
-          <button class="btn btn-primary" onclick="saveGoogleConfigAndConnect()">🔗 Mit Google Konto verbinden / Account merken</button>
-          <button class="btn btn-outline" onclick="triggerManualDriveSync()">☁️ Drive Sync (Neue Dateien &amp; Kategorien synchronisieren)</button>
-          <button class="btn btn-outline" onclick="forceFullResync()">🔄 Vollständigen Abgleich (Tasks, Kalender &amp; Drive)</button>
+          <button class="btn btn-primary" onclick="saveGoogleConfigAndConnect()">🔗 Mit Google Konto verbinden &amp; synchronisieren</button>
+          <button class="btn btn-outline" onclick="closeModal('googleSetupModal'); forceFullResync();">🔄 Jetzt komplett synchronisieren</button>
         </div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" onclick="closeModal('googleSetupModal')">Fertig</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 7: GELÖSCHTE AUFGABEN WIEDERHERSTELLEN -->
+  <div class="modal-backdrop" id="deletedTasksModal">
+    <div class="modal modal-large">
+      <div class="modal-header">
+        <h3>♻️ Gelöschte Aufgaben wiederherstellen</h3>
+        <button class="modal-close" onclick="closeModal('deletedTasksModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-hint">
+          Gelöschte Aufgaben bleiben dauerhaft gelöscht, bis du sie hier gezielt wiederherstellst.
+        </p>
+        <div id="deletedTasksList" style="display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow-y:auto;"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="closeModal('deletedTasksModal')">Schließen</button>
       </div>
     </div>
   </div>

@@ -1,31 +1,49 @@
 /* =========================================================
    UNTERPROGRAMM 6: HAUPTSTEUERUNG, DAUERHAFTES AUFGABEN-LÖSCHEN,
-   MITNAHME ANGEHÄNGTER DATEIEN, DRAG & DROP, E-MAIL & PDF (app.js)
+   WIEDERHERSTELLEN, ZEITERFASSUNG, POMODORO, DRAG & DROP, E-MAIL & PDF (app.js)
    ========================================================= */
 var draggedTaskInfo = null;
 var searchDebounceTimer = null;
 
+var activeTaskTimer = null; // { weekIdx, shortName, itemIdx, startedAt }
+var taskTimerTickerId = null;
+
+const POMODORO_PRESETS = {
+  '25_5':  { label: '25 / 5 Min. (Klassisch)',   focusMin: 25, shortMin: 5,  longMin: 15 },
+  '50_10': { label: '50 / 10 Min. (Deep Work)',  focusMin: 50, shortMin: 10, longMin: 20 },
+  '15_3':  { label: '15 / 3 Min. (Kurz-Sprint)', focusMin: 15, shortMin: 3,  longMin: 10 },
+  '45_15': { label: '45 / 15 Min. (Intensiv)',   focusMin: 45, shortMin: 15, longMin: 25 }
+};
+
+var pomodoroState = {
+  mode: 'focus',
+  presetKey: '25_5',
+  remainingSec: 25 * 60,
+  running: false,
+  intervalId: null,
+  linkedTaskKey: ''
+};
+
 async function initApp() {
-  showLoading('Lade Semesterplan & Dokumente...'); 
+  showLoading('Lade Semesterplan & Dokumente...');
   try {
     loadState();
     buildThemeMenuUI();
     const savedTheme = localStorage.getItem(THEME_KEY) || 'rose';
     changeTheme(savedTheme, false);
-
     if (localStorage.getItem('semesterplan_iphone_view') === 'true') {
       document.body.classList.add('iphone-view-mode');
       updateIphoneBtnState();
     }
-
     populateFocusWeekDropdown();
     populateDocsFilterDropdowns();
     selectCurrentCalendarWeek(false);
+    populatePomodoroTaskDropdown();
+    updatePomodoroUI();
+    startTaskTimerTicker();
 
-    // Sofortiges Zeichnen der Modulkarten & Tabelle
     renderAll();
 
-    // Danach Dokumente aus IndexedDB nachladen
     if (typeof refreshDocsCache === 'function') {
       await refreshDocsCache();
       renderAll();
@@ -59,34 +77,248 @@ function debouncedRenderAll() {
 }
 
 /* =========================================================
+   ZEITERFASSUNG PRO AUFGABE & POMODORO-TIMER
+   ========================================================= */
+function startTaskTimerTicker() {
+  if (taskTimerTickerId) clearInterval(taskTimerTickerId);
+  taskTimerTickerId = setInterval(() => {
+    if (activeTaskTimer && currentTab === 'table') {
+      renderAll();
+    }
+  }, 1000);
+}
+
+function getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx) {
+  let sec = Number(item?.elapsedSec) || 0;
+  if (
+    activeTaskTimer &&
+    activeTaskTimer.weekIdx === weekIdx &&
+    activeTaskTimer.shortName === shortName &&
+    activeTaskTimer.itemIdx === itemIdx
+  ) {
+    sec += Math.floor((Date.now() - activeTaskTimer.startedAt) / 1000);
+  }
+  return sec;
+}
+
+function commitActiveTaskTimerElapsed() {
+  if (!activeTaskTimer) return 0;
+  const { weekIdx, shortName, itemIdx, startedAt } = activeTaskTimer;
+  const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
+  const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  if (item) {
+    item.elapsedSec = (Number(item.elapsedSec) || 0) + elapsed;
+  }
+  activeTaskTimer.startedAt = Date.now();
+  return elapsed;
+}
+
+function toggleTaskTimeTracking(weekIdx, shortName, itemIdx, event) {
+  if (event) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+  const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
+  if (!item) return;
+
+  if (
+    activeTaskTimer &&
+    activeTaskTimer.weekIdx === weekIdx &&
+    activeTaskTimer.shortName === shortName &&
+    activeTaskTimer.itemIdx === itemIdx
+  ) {
+    const added = commitActiveTaskTimerElapsed();
+    activeTaskTimer = null;
+    saveState();
+    renderAll();
+    showToast(`⏱️ Zeiterfassung gestoppt (+${formatDurationHM(added)}).`);
+    return;
+  }
+
+  if (activeTaskTimer) {
+    commitActiveTaskTimerElapsed();
+  }
+
+  activeTaskTimer = { weekIdx, shortName, itemIdx, startedAt: Date.now() };
+  pomodoroState.linkedTaskKey = `${weekIdx}::${shortName}::${itemIdx}`;
+  const sel = document.getElementById('pomodoroTaskSelect');
+  if (sel) sel.value = pomodoroState.linkedTaskKey;
+
+  saveState();
+  renderAll();
+  showToast(`▶️ Zeiterfassung für „${stripModuleBracketsFromText(item.text, shortName)}“ gestartet.`);
+}
+
+function populatePomodoroTaskDropdown() {
+  const sel = document.getElementById('pomodoroTaskSelect');
+  if (!sel || !appState?.weeks) return;
+  const currentVal = pomodoroState.linkedTaskKey || sel.value || '';
+  const options = [`<option value="">– Keine Aufgabe verknüpft –</option>`];
+  appState.weeks.forEach((week, wIdx) => {
+    const wkShort = week.weekLabel.split('\n')[0].trim();
+    appState.modules.forEach(mod => {
+      const items = week.cells?.[mod.shortName] || [];
+      items.forEach((it, idx) => {
+        if (it.done) return;
+        const cleanTxt = stripModuleBracketsFromText(it.text, mod.shortName);
+        const key = `${wIdx}::${mod.shortName}::${idx}`;
+        const label = `${mod.shortName} (${wkShort}): ${cleanTxt.length > 42 ? cleanTxt.slice(0, 42) + '…' : cleanTxt}`;
+        options.push(`<option value="${escapeAttr(key)}">${escapeHtml(label)}</option>`);
+      });
+    });
+  });
+  sel.innerHTML = options.join('');
+  if (currentVal) sel.value = currentVal;
+}
+
+function onPomodoroTaskSelectChange(val) {
+  pomodoroState.linkedTaskKey = val || '';
+  if (val && pomodoroState.running && pomodoroState.mode === 'focus') {
+    const parts = val.split('::');
+    const wIdx = parseInt(parts[0], 10);
+    const sName = parts[1];
+    const iIdx = parseInt(parts[2], 10);
+    if (!isNaN(wIdx) && sName && !isNaN(iIdx) && appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx]) {
+      if (activeTaskTimer) commitActiveTaskTimerElapsed();
+      activeTaskTimer = { weekIdx: wIdx, shortName: sName, itemIdx: iIdx, startedAt: Date.now() };
+      renderAll();
+    }
+  }
+}
+
+function setPomodoroPreset(presetKey) {
+  if (!POMODORO_PRESETS[presetKey]) return;
+  pausePomodoroTimer(false);
+  pomodoroState.presetKey = presetKey;
+  pomodoroState.mode = 'focus';
+  pomodoroState.remainingSec = POMODORO_PRESETS[presetKey].focusMin * 60;
+  updatePomodoroUI();
+}
+
+function setPomodoroMode(mode) {
+  pausePomodoroTimer(false);
+  pomodoroState.mode = mode;
+  const preset = POMODORO_PRESETS[pomodoroState.presetKey] || POMODORO_PRESETS['25_5'];
+  if (mode === 'focus') pomodoroState.remainingSec = preset.focusMin * 60;
+  else if (mode === 'shortBreak') pomodoroState.remainingSec = preset.shortMin * 60;
+  else pomodoroState.remainingSec = preset.longMin * 60;
+  updatePomodoroUI();
+}
+
+function togglePomodoroStartPause() {
+  if (pomodoroState.running) {
+    pausePomodoroTimer(true);
+  } else {
+    startPomodoroTimer();
+  }
+}
+
+function startPomodoroTimer() {
+  if (pomodoroState.running) return;
+  pomodoroState.running = true;
+
+  if (pomodoroState.mode === 'focus' && pomodoroState.linkedTaskKey && !activeTaskTimer) {
+    const parts = pomodoroState.linkedTaskKey.split('::');
+    const wIdx = parseInt(parts[0], 10);
+    const sName = parts[1];
+    const iIdx = parseInt(parts[2], 10);
+    if (!isNaN(wIdx) && sName && !isNaN(iIdx) && appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx]) {
+      activeTaskTimer = { weekIdx: wIdx, shortName: sName, itemIdx: iIdx, startedAt: Date.now() };
+    }
+  }
+
+  if (pomodoroState.intervalId) clearInterval(pomodoroState.intervalId);
+  pomodoroState.intervalId = setInterval(() => {
+    pomodoroState.remainingSec = Math.max(0, pomodoroState.remainingSec - 1);
+    if (pomodoroState.mode === 'focus' && activeTaskTimer) {
+      const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
+      if (tItem) {
+        tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
+        activeTaskTimer.startedAt = Date.now();
+      }
+    }
+    if (pomodoroState.remainingSec === 0) {
+      pausePomodoroTimer(false);
+      saveState();
+      renderAll();
+      showToast(
+        pomodoroState.mode === 'focus'
+          ? '🍅 Pomodoro-Fokus beendet – Zeit für eine Pause!'
+          : '☕ Pause vorbei – bereit für die nächste Fokus-Runde!'
+      );
+    }
+    updatePomodoroUI();
+  }, 1000);
+
+  updatePomodoroUI();
+}
+
+function pausePomodoroTimer(showMsg = true) {
+  pomodoroState.running = false;
+  if (pomodoroState.intervalId) {
+    clearInterval(pomodoroState.intervalId);
+    pomodoroState.intervalId = null;
+  }
+  if (activeTaskTimer) {
+    const added = commitActiveTaskTimerElapsed();
+    activeTaskTimer = null;
+    saveState();
+    renderAll();
+    if (showMsg && added > 0) {
+      showToast(`⏸️ Pomodoro pausiert (+${formatDurationHM(added)} erfasst).`);
+    }
+  }
+  updatePomodoroUI();
+}
+
+function resetPomodoroTimer() {
+  setPomodoroMode(pomodoroState.mode);
+}
+
+function updatePomodoroUI() {
+  const disp = document.getElementById('pomodoroDisplay');
+  const status = document.getElementById('pomodoroStatusLabel');
+  const btn = document.getElementById('pomodoroStartPauseBtn');
+  if (disp) {
+    const m = String(Math.floor(pomodoroState.remainingSec / 60)).padStart(2, '0');
+    const s = String(pomodoroState.remainingSec % 60).padStart(2, '0');
+    disp.textContent = `${m}:${s}`;
+  }
+  if (status) {
+    status.textContent = pomodoroState.mode === 'focus'
+      ? '🎯 Fokus-Phase'
+      : (pomodoroState.mode === 'shortBreak' ? '☕ Kurze Pause' : '🌿 Lange Pause');
+  }
+  if (btn) {
+    btn.textContent = pomodoroState.running ? '⏸️ Pause' : '▶️ Start';
+  }
+}
+
+/* =========================================================
    1. TAB-WECHSEL & DIREKTE SPEICHER-WEITERLEITUNG
    ========================================================= */
 function switchTab(tabName) {
   currentTab = tabName;
   const isDocsView = (tabName === 'docs');
-
   document.getElementById('viewTable')?.classList.toggle('hidden', tabName !== 'table');
   document.getElementById('viewFocus')?.classList.toggle('hidden', tabName !== 'focus');
   document.getElementById('viewDocs')?.classList.toggle('hidden', tabName !== 'docs');
   document.getElementById('viewEmail')?.classList.toggle('hidden', tabName !== 'email');
   document.getElementById('tableFilters')?.classList.toggle('hidden', tabName !== 'table');
-
   document.getElementById('dashboardCards')?.classList.toggle('hidden', isDocsView);
   document.getElementById('topIntegrationStrip')?.classList.toggle('hidden', isDocsView);
+  document.getElementById('pomodoroTimerBar')?.classList.toggle('hidden', isDocsView);
   const mobileBanner = document.getElementById('mobileCurrentWeekBanner');
   if (mobileBanner) {
     mobileBanner.style.display = (tabName === 'table') ? '' : 'none';
   }
-
   ['table', 'focus', 'docs', 'email'].forEach(t => {
     const cap = t.charAt(0).toUpperCase() + t.slice(1);
     document.getElementById(`tabBtn${cap}`)?.classList.toggle('active', tabName === t);
     document.getElementById(`iosTab${cap}`)?.classList.toggle('active', tabName === t);
     document.getElementById(`drawerTab${cap}`)?.classList.toggle('active', tabName === t);
   });
-
   renderAll();
-
   if (isDocsView) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -153,10 +385,19 @@ function toggleTaskActionMenu(event, menuId) {
 function buildTaskActionMenuHtml(wIdx, shortName, idx, item, prefix = 'tbl') {
   const menuId = `taskMenu_${prefix}_${wIdx}_${shortName.replace(/\s+/g, '')}_${idx}`;
   const inProgLabel = item.inProgress && !item.done ? '⬜ „Angefangen“ aufheben' : '⏳ Als angefangen markieren';
+  const isTrackingThis = activeTaskTimer &&
+    activeTaskTimer.weekIdx === wIdx &&
+    activeTaskTimer.shortName === shortName &&
+    activeTaskTimer.itemIdx === idx;
+  const timerLabel = isTrackingThis ? '⏹️ Zeiterfassung stoppen' : '⏱️ Zeiterfassung starten';
+
   return `
     <div class="task-menu-wrapper">
       <button type="button" class="task-menu-btn" title="Optionen" onclick="toggleTaskActionMenu(event, '${escapeAttr(menuId)}')">⋮</button>
       <div class="task-dropdown-menu" id="${escapeAttr(menuId)}" onclick="event.stopPropagation()">
+        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); toggleTaskTimeTracking(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event)">
+          <span>${timerLabel}</span>
+        </button>
         <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); openUploadDocForTask(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event)">
           <span>📎</span> <span>Dokument zu dieser Aufgabe hochladen</span>
         </button>
@@ -186,6 +427,7 @@ function buildTaskActionMenuHtml(wIdx, shortName, idx, item, prefix = 'tbl') {
 function renderAll() {
   if (!appState) return;
   const stats = calculateStats();
+  populatePomodoroTaskDropdown();
   if (currentTab !== 'docs') {
     renderDashboard(stats);
   }
@@ -208,7 +450,29 @@ function renderDashboard(stats) {
   }
   const container = document.getElementById('dashboardCards');
   if (!container) return;
-  container.innerHTML = appState.modules.map(mod => {
+
+  const cw = stats.currentWeekStats;
+  const currentWeekCardHtml = cw ? `
+    <div class="current-week-progress-card">
+      <div class="cw-ring" style="--cw-pct: ${cw.pct};">
+        <span>${cw.pct}%</span>
+      </div>
+      <div class="cw-details">
+        <div class="cw-header-row">
+          <span>📍 Aktuelle Woche: ${escapeHtml(cw.weekLabel)}</span>
+          <span>
+            ${cw.completed}/${cw.total} erledigt${cw.inProgress > 0 ? ` • ⏳ ${cw.inProgress}` : ''}
+            ${cw.elapsedSec > 0 ? ` • ⏱️ ${formatDurationHM(cw.elapsedSec)}` : ''}
+          </span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width: ${cw.pct}%;"></div>
+        </div>
+      </div>
+    </div>
+  ` : '';
+
+  const modCardsHtml = appState.modules.map(mod => {
     const s = stats.moduleStats[mod.shortName];
     const isActive = activeModuleFilter === mod.shortName ? 'active-filter' : '';
     const inProgSub = s.inProgress > 0 ? ` • ⏳ ${s.inProgress}` : '';
@@ -231,6 +495,8 @@ function renderDashboard(stats) {
       </div>
     `;
   }).join('');
+
+  container.innerHTML = currentWeekCardHtml + modCardsHtml;
 }
 
 function ensureMobileCurrentWeekBanner(currentWeekIdx) {
@@ -254,7 +520,7 @@ function ensureMobileCurrentWeekBanner(currentWeekIdx) {
       <span>📍 ${escapeHtml(oneLine)}</span>
       <div style="display:flex; gap:6px; align-items:center;">
         <button type="button" class="btn btn-header btn-sm" id="mobileBannerLayoutBtn" onclick="toggleMobileLayoutStyle()">${layoutBtnLabel}</button>
-        <button type="button" class="btn btn-header btn-sm" onclick="triggerManualDriveSync()">☁️ Sync</button>
+        <button type="button" class="btn btn-header btn-sm" onclick="handleGooglePrimaryClick()">🔄 Sync</button>
       </div>
     `;
   }
@@ -265,15 +531,12 @@ function renderTable(stats) {
   const tbody = document.getElementById('tableBody');
   const tfoot = document.getElementById('tableFoot');
   if (!thead || !tbody || !tfoot) return;
-
   if (typeof updateStickyHeaderOffset === 'function') {
     updateStickyHeaderOffset();
   }
-
   const visibleModules = activeModuleFilter
     ? appState.modules.filter(m => m.shortName === activeModuleFilter)
     : appState.modules;
-
   thead.innerHTML = `
     <tr>
       <th>Semesterwoche</th>
@@ -291,12 +554,10 @@ function renderTable(stats) {
       `).join('')}
     </tr>
   `;
-
   const searchVal = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
   const statusFilter = document.getElementById('statusFilter')?.value || 'all';
   const currentWeekIdx = findWeekIndexByDate(new Date());
   ensureMobileCurrentWeekBanner(currentWeekIdx);
-
   let rowsHtml = '';
   appState.weeks.forEach((week, wIdx) => {
     const isCurrentWeek = (wIdx === currentWeekIdx);
@@ -305,7 +566,6 @@ function renderTable(stats) {
     let cellsHtml = '';
     const mondayIso = getWeekMondayDateString(wIdx);
     const mondayDE = formatIsoDateDE(mondayIso);
-
     visibleModules.forEach(mod => {
       const allItems = week.cells[mod.shortName] || [];
       const filteredItems = allItems
@@ -317,13 +577,11 @@ function renderTable(stats) {
           if (searchVal && !item.text.toLowerCase().includes(searchVal)) return false;
           return true;
         });
-
       if (filteredItems.length > 0) rowHasMatch = true;
       const allDone = allItems.length > 0 && allItems.every(i => i.done);
       const cellClass = allItems.length === 0 ? 'empty-cell' : (allDone ? 'completed-cell' : '');
       const dropAttrs = `ondragover="handleCellDragOver(event)" ondragleave="handleCellDragLeave(event)" ondrop="handleCellDrop(event, ${wIdx}, '${escapeAttr(mod.shortName)}')"`;
       const shownDocIds = new Set();
-
       if (filteredItems.length === 0) {
         const remainingDocs = getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds);
         const remainingDocsHtml = renderUnassignedWeekDocsHtml(remainingDocs);
@@ -341,13 +599,20 @@ function renderTable(stats) {
           const isTestat = /testat\s*\d+/i.test(cleanItemText);
           const badgeHtml = isTestat ? `<span class="testat-tag">TESTAT</span>` : '';
           const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
-          const statusClass = item.done ? 'done' : (item.inProgress ? 'in-progress' : '');
+          const elapsedSec = getTaskElapsedSeconds(item, wIdx, mod.shortName, idx);
+          const isRunningThis = activeTaskTimer &&
+            activeTaskTimer.weekIdx === wIdx &&
+            activeTaskTimer.shortName === mod.shortName &&
+            activeTaskTimer.itemIdx === idx;
+          const timeBadgeHtml = elapsedSec > 0
+            ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>`
+            : '';
+          const statusClass = `${item.done ? 'done' : (item.inProgress ? 'in-progress' : '')} ${isRunningThis ? 'timer-running' : ''}`;
           const taskDocs = getDocsForTask(wIdx, mod.shortName, cleanItemText);
           taskDocs.forEach(d => shownDocIds.add(d.id));
           const folderKey = `tbl_${wIdx}_${mod.shortName.replace(/\s+/g, '')}_${idx}`;
           const docsChipsHtml = renderTaskDocChipsHtml(taskDocs, folderKey);
           const actionMenuHtml = buildTaskActionMenuHtml(wIdx, mod.shortName, idx, item, 'tbl');
-
           return `
             <li class="task-item ${statusClass}"
                 draggable="true"
@@ -360,15 +625,20 @@ function renderTable(stats) {
                 <span class="drag-handle" title="Ziehen zum Verschieben (nimmt angehängte Dateien automatisch mit!)">⠿</span>
                 <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
                 <span class="task-text" onclick="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                  ${escapeHtml(cleanItemText)} ${inProgBadge} ${badgeHtml}
+                  ${escapeHtml(cleanItemText)} ${inProgBadge} ${badgeHtml} ${timeBadgeHtml}
                 </span>
+                <button type="button"
+                        class="task-timer-btn ${isRunningThis ? 'active' : ''}"
+                        title="${isRunningThis ? 'Zeiterfassung stoppen' : 'Zeiterfassung starten'}"
+                        onclick="toggleTaskTimeTracking(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event)">
+                  ${isRunningThis ? '⏹️' : '⏱️'}
+                </button>
                 ${actionMenuHtml}
               </div>
               ${docsChipsHtml}
             </li>
           `;
         }).join('');
-
         const remainingDocs = getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds);
         const remainingDocsHtml = renderUnassignedWeekDocsHtml(remainingDocs);
         cellsHtml += `
@@ -380,7 +650,6 @@ function renderTable(stats) {
         `;
       }
     });
-
     if (rowHasMatch) {
       const currentBadge = isCurrentWeek ? `<span class="week-badge-current">📍 Aktuelle Woche</span>` : '';
       rowsHtml += `
@@ -397,9 +666,7 @@ function renderTable(stats) {
       `;
     }
   });
-
   tbody.innerHTML = rowsHtml || `<tr><td colspan="${visibleModules.length + 1}" style="text-align:center; padding: 24px;">Keine passenden Aufgaben für diesen Filter gefunden.</td></tr>`;
-
   tfoot.innerHTML = `
     <tr class="summary-quote-row">
       <td>📊 Lernfortschritt (%)</td>
@@ -473,32 +740,26 @@ async function handleTaskDropOnItem(event, targetWeekIdx, targetMod, targetItemI
   event.stopPropagation();
   if (typeof stopDragAutoScroll === 'function') stopDragAutoScroll();
   event.currentTarget.classList.remove('drag-over-item', 'doc-drop-target');
-
   const week = appState.weeks[targetWeekIdx];
   const taskItem = week?.cells?.[targetMod]?.[targetItemIdx];
   const cleanTask = taskItem ? stripModuleBracketsFromText(taskItem.text, targetMod) : '';
-
   if (event.dataTransfer?.files && event.dataTransfer.files.length > 0 && week) {
     await handleDirectExternalFilesDropInCell(event.dataTransfer.files, targetMod, week.weekLabel, cleanTask);
     return;
   }
-
   const rawData = event.dataTransfer?.getData('text/plain') || '';
-
   if (draggedDocFolderGroup || rawData.startsWith('DOCFOLDER:')) {
     const ids = draggedDocFolderGroup || JSON.parse(rawData.replace('DOCFOLDER:', '') || '[]');
     draggedDocFolderGroup = null;
     await assignDocToTaskByDragDrop(ids, targetWeekIdx, targetMod, targetItemIdx);
     return;
   }
-
   if (draggedDocId || rawData.startsWith('DOC:')) {
     const docId = draggedDocId || rawData.replace('DOC:', '');
     draggedDocId = null;
     await assignDocToTaskByDragDrop(docId, targetWeekIdx, targetMod, targetItemIdx);
     return;
   }
-
   await executeTaskMove(targetWeekIdx, targetMod, targetItemIdx);
 }
 
@@ -508,14 +769,11 @@ async function handleCellDrop(event, targetWeekIdx, targetMod) {
   event.currentTarget.classList.remove('drag-over-cell');
   const week = appState.weeks[targetWeekIdx];
   if (!week) return;
-
   if (event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
     await handleDirectExternalFilesDropInCell(event.dataTransfer.files, targetMod, week.weekLabel, '');
     return;
   }
-
   const rawData = event.dataTransfer?.getData('text/plain') || '';
-
   if (draggedDocFolderGroup || rawData.startsWith('DOCFOLDER:')) {
     const ids = draggedDocFolderGroup || JSON.parse(rawData.replace('DOCFOLDER:', '') || '[]');
     draggedDocFolderGroup = null;
@@ -523,7 +781,6 @@ async function handleCellDrop(event, targetWeekIdx, targetMod) {
     showToast(`📂 Ordner (${ids.length} Dateien) in ${targetMod} (${getWeekShortName(targetWeekIdx)}) abgelegt!`);
     return;
   }
-
   if (draggedDocId || rawData.startsWith('DOC:')) {
     const docId = draggedDocId || rawData.replace('DOC:', '');
     draggedDocId = null;
@@ -531,7 +788,6 @@ async function handleCellDrop(event, targetWeekIdx, targetMod) {
     showToast(`📁 Dokument in Spalte ${targetMod} (${getWeekShortName(targetWeekIdx)}) abgelegt.`);
     return;
   }
-
   const targetList = week.cells[targetMod] || [];
   await executeTaskMove(targetWeekIdx, targetMod, targetList.length);
 }
@@ -540,18 +796,19 @@ async function executeTaskMove(targetWeekIdx, targetMod, targetIndex) {
   if (!draggedTaskInfo) return;
   const { weekIdx: srcWeekIdx, shortName: srcMod, itemIdx: srcIdx } = draggedTaskInfo;
   draggedTaskInfo = null;
+  if (activeTaskTimer && activeTaskTimer.weekIdx === srcWeekIdx && activeTaskTimer.shortName === srcMod && activeTaskTimer.itemIdx === srcIdx) {
+    commitActiveTaskTimerElapsed();
+    activeTaskTimer = null;
+  }
   const srcList = appState.weeks[srcWeekIdx]?.cells[srcMod];
   if (!srcList || !srcList[srcIdx]) return;
-
   const taskTextBeforeMove = stripModuleBracketsFromText(srcList[srcIdx].text, srcMod);
-
   if (srcWeekIdx !== targetWeekIdx || srcMod !== targetMod) {
     const oldExactSig = buildTaskSignature(srcMod, appState.weeks[srcWeekIdx].id, taskTextBeforeMove);
     appState.deletedTaskTombstones = appState.deletedTaskTombstones || {};
     appState.deletedTaskTombstones[oldExactSig] = Date.now();
     clearTaskTombstone(targetMod, appState.weeks[targetWeekIdx].id, taskTextBeforeMove);
   }
-
   let movedDocsCount = 0;
   if ((srcWeekIdx !== targetWeekIdx || srcMod !== targetMod) && typeof moveAttachedDocsWithTask === 'function') {
     movedDocsCount = await moveAttachedDocsWithTask(
@@ -563,7 +820,6 @@ async function executeTaskMove(targetWeekIdx, targetMod, targetIndex) {
       taskTextBeforeMove
     );
   }
-
   const [movedItem] = srcList.splice(srcIdx, 1);
   if (!appState.weeks[targetWeekIdx].cells[targetMod]) {
     appState.weeks[targetWeekIdx].cells[targetMod] = [];
@@ -579,7 +835,6 @@ async function executeTaskMove(targetWeekIdx, targetMod, targetIndex) {
   }
   saveState();
   renderAll();
-
   if (srcWeekIdx === targetWeekIdx && srcMod === targetMod) {
     showToast('↕️ Reihenfolge aktualisiert!');
     if (typeof scheduleAutoDriveSync === 'function') scheduleAutoDriveSync();
@@ -648,21 +903,17 @@ function renderFocusView() {
   const selIdx = parseInt(select.value, 10) || 0;
   const week = appState.weeks[selIdx];
   if (!week) return;
-
   const titleEl = document.getElementById('focusWeekTitle');
   const progEl = document.getElementById('focusWeekProgress');
   const upcomingContainer = document.getElementById('focusUpcomingContainer');
   const overdueContainer = document.getElementById('focusOverdueContainer');
   const mondayIso = getWeekMondayDateString(selIdx);
-
   if (titleEl) {
     titleEl.textContent = `${week.weekLabel.replace(/\n/g, ' ')} (Montag: ${formatIsoDateDE(mondayIso)})`;
   }
-
   let weekTotal = 0;
   let weekDone = 0;
   let upcomingHtml = '';
-
   appState.modules.forEach(mod => {
     const items = week.cells[mod.shortName] || [];
     if (items.length === 0) return;
@@ -673,12 +924,13 @@ function renderFocusView() {
       const cleanItemText = stripModuleBracketsFromText(item.text, mod.shortName);
       const statusClass = item.done ? 'done' : (item.inProgress ? 'in-progress' : '');
       const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
+      const elapsedSec = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
+      const timeBadge = elapsedSec > 0 ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>` : '';
       const taskDocs = getDocsForTask(selIdx, mod.shortName, cleanItemText);
       taskDocs.forEach(d => shownDocIds.add(d.id));
       const folderKey = `foc_${selIdx}_${mod.shortName.replace(/\s+/g, '')}_${idx}`;
       const docsChipsHtml = renderTaskDocChipsHtml(taskDocs, folderKey);
       const actionMenuHtml = buildTaskActionMenuHtml(selIdx, mod.shortName, idx, item, 'foc');
-
       return `
         <li class="task-item ${statusClass}"
             ondragover="handleTaskDragOverItem(event)"
@@ -687,7 +939,7 @@ function renderFocusView() {
           <div class="task-main-row">
             <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onchange="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
             <span class="task-text" onclick="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-              ${escapeHtml(cleanItemText)} ${inProgBadge}
+              ${escapeHtml(cleanItemText)} ${inProgBadge} ${timeBadge}
             </span>
             ${actionMenuHtml}
           </div>
@@ -695,10 +947,8 @@ function renderFocusView() {
         </li>
       `;
     }).join('');
-
     const remainingDocs = getRemainingWeekDocs(selIdx, mod.shortName, shownDocIds);
     const remainingDocsHtml = renderUnassignedWeekDocsHtml(remainingDocs);
-
     upcomingHtml += `
       <div class="module-focus-card"
            ondragover="handleCellDragOver(event)"
@@ -713,13 +963,11 @@ function renderFocusView() {
       </div>
     `;
   });
-
   const weekPct = weekTotal > 0 ? Math.round((weekDone / weekTotal) * 100) : 0;
   if (progEl) progEl.textContent = `${weekPct} % (${weekDone}/${weekTotal} erledigt)`;
   if (upcomingContainer) {
     upcomingContainer.innerHTML = upcomingHtml || `<p style="color: var(--text-muted);">Keine Aufgaben in dieser Woche eingetragen.</p>`;
   }
-
   let overdueHtml = '';
   for (let wIdx = 0; wIdx < selIdx; wIdx++) {
     const pastWeek = appState.weeks[wIdx];
@@ -761,12 +1009,16 @@ function renderFocusView() {
 }
 
 /* =========================================================
-   6. AUFGABEN ABHAKEN, HINZUFÜGEN, BEARBEITEN & DAUERHAFT LÖSCHEN
+   6. AUFGABEN ABHAKEN, HINZUFÜGEN, BEARBEITEN, DAUERHAFT LÖSCHEN & WIEDERHERSTELLEN
    ========================================================= */
 function toggleTaskDone(weekIdx, shortName, itemIdx) {
   const items = appState.weeks[weekIdx]?.cells[shortName];
   if (!items || !items[itemIdx]) return;
   const item = items[itemIdx];
+  if (activeTaskTimer && activeTaskTimer.weekIdx === weekIdx && activeTaskTimer.shortName === shortName && activeTaskTimer.itemIdx === itemIdx) {
+    commitActiveTaskTimerElapsed();
+    activeTaskTimer = null;
+  }
   item.done = !item.done;
   if (item.done) item.inProgress = false;
   saveState();
@@ -836,12 +1088,10 @@ function openTaskModal(preselectedWeekIdx = null, preselectedModule = null) {
   document.getElementById('editTaskOrigModule').value = '';
   document.getElementById('editTaskItemIdx').value = '';
   document.getElementById('deleteTaskModalBtn').style.display = 'none';
-
   const nowIdx = findWeekIndexByDate(new Date());
   const targetWeek = (preselectedWeekIdx !== null && !isNaN(preselectedWeekIdx))
     ? preselectedWeekIdx
     : (nowIdx !== -1 ? nowIdx : 0);
-
   document.getElementById('taskWeekSelect').value = String(targetWeek);
   document.getElementById('taskModuleSelect').value = preselectedModule || appState.modules[0].shortName;
   updateTaskPositionOptions();
@@ -851,7 +1101,6 @@ function openTaskModal(preselectedWeekIdx = null, preselectedModule = null) {
   document.getElementById('taskDoneCheck').checked = false;
   const inProgEl = document.getElementById('taskInProgressCheck');
   if (inProgEl) inProgEl.checked = false;
-
   openModal('taskModal');
   setTimeout(() => document.getElementById('taskTextInput')?.focus(), 80);
 }
@@ -888,7 +1137,6 @@ async function saveTaskFromModal() {
     textInput.focus();
     return;
   }
-
   const targetWeekIdx = parseInt(document.getElementById('taskWeekSelect').value, 10);
   const targetPos = parseInt(document.getElementById('taskPositionSelect')?.value || '0', 10);
   const mondayDefault = getWeekMondayDateString(targetWeekIdx);
@@ -896,17 +1144,13 @@ async function saveTaskFromModal() {
   const syncCalendar = document.getElementById('taskSyncCalendarCheck').checked;
   const done = document.getElementById('taskDoneCheck').checked;
   const inProgress = !done && !!document.getElementById('taskInProgressCheck')?.checked;
-
   const origWeekStr = document.getElementById('editTaskWeekIdx').value;
   const origMod = document.getElementById('editTaskOrigModule').value;
   const origItemStr = document.getElementById('editTaskItemIdx').value;
-
   clearTaskTombstone(targetMod, appState.weeks[targetWeekIdx].id, cleanText);
-
   if (!appState.weeks[targetWeekIdx].cells[targetMod]) {
     appState.weeks[targetWeekIdx].cells[targetMod] = [];
   }
-
   if (origWeekStr !== '' && origItemStr !== '') {
     const origWeekIdx = parseInt(origWeekStr, 10);
     const origItemIdx = parseInt(origItemStr, 10);
@@ -914,13 +1158,11 @@ async function saveTaskFromModal() {
     if (existingItem) {
       const oldTaskText = stripModuleBracketsFromText(existingItem.text, origMod);
       let movedDocsCount = 0;
-
       if (origWeekIdx !== targetWeekIdx || origMod !== targetMod || oldTaskText !== cleanText) {
         const oldExactSig = buildTaskSignature(origMod, appState.weeks[origWeekIdx].id, oldTaskText);
         appState.deletedTaskTombstones = appState.deletedTaskTombstones || {};
         appState.deletedTaskTombstones[oldExactSig] = Date.now();
         clearTaskTombstone(targetMod, appState.weeks[targetWeekIdx].id, cleanText);
-
         if (typeof moveAttachedDocsWithTask === 'function') {
           movedDocsCount = await moveAttachedDocsWithTask(
             origWeekIdx,
@@ -932,7 +1174,6 @@ async function saveTaskFromModal() {
           );
         }
       }
-
       existingItem.text = cleanText;
       existingItem.dueDate = (origWeekIdx !== targetWeekIdx && dueDate === getWeekMondayDateString(origWeekIdx))
         ? mondayDefault
@@ -940,18 +1181,15 @@ async function saveTaskFromModal() {
       existingItem.syncCalendar = syncCalendar;
       existingItem.done = done;
       existingItem.inProgress = inProgress;
-
       appState.weeks[origWeekIdx].cells[origMod].splice(origItemIdx, 1);
       const destList = appState.weeks[targetWeekIdx].cells[targetMod];
       const boundedPos = Math.min(Math.max(0, targetPos), destList.length);
       destList.splice(boundedPos, 0, existingItem);
-
       saveState();
       renderAll();
       closeModal('taskModal');
       const docsInfo = movedDocsCount > 0 ? ` (${movedDocsCount} Datei${movedDocsCount > 1 ? 'en' : ''} mitgenommen)` : '';
       showToast(`💾 Aufgabe aktualisiert${docsInfo}!`);
-
       if (typeof isGoogleConnected === 'function' && isGoogleConnected()) {
         pushSingleTaskMoveOrEditToGoogle(targetWeekIdx, targetMod, existingItem);
       }
@@ -959,18 +1197,17 @@ async function saveTaskFromModal() {
       return;
     }
   }
-
   const newItem = {
     text: cleanText,
     done: done,
     inProgress: inProgress,
     dueDate: dueDate,
-    syncCalendar: syncCalendar
+    syncCalendar: syncCalendar,
+    elapsedSec: 0
   };
   const destList = appState.weeks[targetWeekIdx].cells[targetMod];
   const boundedPos = Math.min(Math.max(0, targetPos), destList.length);
   destList.splice(boundedPos, 0, newItem);
-
   saveState();
   renderAll();
   closeModal('taskModal');
@@ -994,9 +1231,14 @@ function deleteTaskItem(weekIdx, shortName, itemIdx) {
   const week = appState.weeks[weekIdx];
   const items = week?.cells?.[shortName];
   if (!items || !items[itemIdx]) return;
-  const removed = items.splice(itemIdx, 1)[0];
 
-  registerTaskTombstone(shortName, week.id, removed.text);
+  if (activeTaskTimer && activeTaskTimer.weekIdx === weekIdx && activeTaskTimer.shortName === shortName && activeTaskTimer.itemIdx === itemIdx) {
+    commitActiveTaskTimerElapsed();
+    activeTaskTimer = null;
+  }
+
+  const removed = items.splice(itemIdx, 1)[0];
+  recordDeletedTaskForRestore(weekIdx, shortName, removed);
 
   const normRemovedTask = normalizeTaskTextForMatch(removed.text, shortName);
   cachedDocsList.forEach(doc => {
@@ -1017,6 +1259,7 @@ function deleteTaskItem(weekIdx, shortName, itemIdx) {
       appState.deletedGoogleTaskIds.push({ shortName, taskId: removed.googleTaskId });
     }
   }
+
   if (removed.googleEventId) {
     if (typeof isGoogleConnected === 'function' && isGoogleConnected() && typeof deleteSingleCalendarEventFromGoogle === 'function') {
       deleteSingleCalendarEventFromGoogle(removed.googleEventId);
@@ -1028,8 +1271,47 @@ function deleteTaskItem(weekIdx, shortName, itemIdx) {
 
   saveState();
   renderAll();
-  showToast('🗑️ Aufgabe dauerhaft gelöscht.');
+  showToast('🗑️ Aufgabe dauerhaft gelöscht (über „♻️ Gelöschte“ wiederherstellbar).');
   if (typeof scheduleAutoDriveSync === 'function') scheduleAutoDriveSync(400);
+}
+
+function openDeletedTasksModal() {
+  const listEl = document.getElementById('deletedTasksList');
+  if (!listEl) return;
+  const history = appState?.deletedTasksHistory || [];
+  if (history.length === 0) {
+    listEl.innerHTML = `<p style="color:var(--text-muted); text-align:center; padding:18px;">Keine gelöschten Aufgaben zum Wiederherstellen vorhanden.</p>`;
+  } else {
+    listEl.innerHTML = history.map(entry => {
+      const wkStr = (entry.weekLabel || entry.weekId || '').replace(/\n/g, ' ');
+      const timeInfo = entry.item?.elapsedSec ? ` • ⏱️ ${formatDurationHM(entry.item.elapsedSec)}` : '';
+      return `
+        <div class="doc-compact-item" style="padding:10px 12px;">
+          <div class="doc-item-info" style="cursor:default;">
+            <div class="doc-item-title">${escapeHtml(entry.item?.text || '')}</div>
+            <div class="doc-item-meta">
+              <span class="doc-cat-badge">${escapeHtml(entry.shortName || '')}</span>
+              <span>${escapeHtml(wkStr)}${escapeHtml(timeInfo)}</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="handleRestoreDeletedTask('${escapeAttr(entry.restoreId)}')">♻️ Wiederherstellen</button>
+        </div>
+      `;
+    }).join('');
+  }
+  openModal('deletedTasksModal');
+}
+
+async function handleRestoreDeletedTask(restoreId) {
+  const restored = restoreDeletedTask(restoreId);
+  if (!restored) return;
+  renderAll();
+  openDeletedTasksModal();
+  showToast(`♻️ Aufgabe „${restored.item.text}“ wiederhergestellt!`);
+  if (typeof isGoogleConnected === 'function' && isGoogleConnected()) {
+    await pushSingleTaskCreateToGoogle(restored.targetWeekIdx, restored.shortName, restored.item);
+    if (typeof scheduleAutoDriveSync === 'function') scheduleAutoDriveSync(400);
+  }
 }
 
 async function syncAndClean() {
@@ -1064,6 +1346,9 @@ async function syncAndClean() {
     await sanitizeAndDeduplicateDocsSilent();
     saveState();
     renderAll();
+    if (typeof syncDocumentsWithGoogleDrive === 'function' && !isCurrentActionCancelled()) {
+      await syncDocumentsWithGoogleDrive(true);
+    }
     if (typeof syncWithGoogleTasksAPI === 'function' && !isCurrentActionCancelled()) {
       await syncWithGoogleTasksAPI(false);
     }
@@ -1073,7 +1358,7 @@ async function syncAndClean() {
 }
 
 /* =========================================================
-   7. TAB 4: E-MAIL BRIEFING GENERATOR & PDF-EXPORT
+   7. TAB 4: E-MAIL BRIEFING GENERATOR (AKTUELLER OFFENER STAND) & PDF-EXPORT
    ========================================================= */
 function buildEmailHtmlObject() {
   const statsObj = calculateStats();
@@ -1090,13 +1375,18 @@ function buildEmailHtmlObject() {
   const borderCol = themeObj.border;
 
   let upcomingTasksHtml = '';
-  let plainTextLines = [`DEIN SEMESTERPLAN-UPDATE: ${upcomingWeekLabel} (Wochenstart Mo, ${mondayStr})`, '====================================', '', 'AUFGABEN DIESER WOCHE:'];
+  let plainTextLines = [
+    `DEIN SEMESTERPLAN-UPDATE: ${upcomingWeekLabel} (Wochenstart Mo, ${mondayStr})`,
+    '====================================',
+    '',
+    'NOCH OFFENE AUFGABEN DIESER WOCHE:'
+  ];
 
   for (const mod of appState.modules) {
-    const items = week.cells[mod.shortName] || [];
-    if (items.length > 0) {
-      const itemsHtml = items.map(i => {
-        const icon = i.done ? '✅ ' : (i.inProgress ? '⏳ ' : '⬜ ');
+    const openItems = (week.cells[mod.shortName] || []).filter(i => !i.done);
+    if (openItems.length > 0) {
+      const itemsHtml = openItems.map(i => {
+        const icon = i.inProgress ? '⏳ ' : '⬜ ';
         const cleanTxt = stripModuleBracketsFromText(i.text, mod.shortName);
         return `<li>${icon}${escapeHtml(cleanTxt)}</li>`;
       }).join('');
@@ -1106,11 +1396,12 @@ function buildEmailHtmlObject() {
           <ul style="margin: 8px 0 0 0; padding-left: 20px; color: #333;">${itemsHtml}</ul>
         </div>`;
       plainTextLines.push(`\n${mod.shortName} (${mod.fullName}):`);
-      items.forEach(i => plainTextLines.push(` - ${i.done ? '(erledigt)' : (i.inProgress ? '(angefangen)' : '(offen)')} ${stripModuleBracketsFromText(i.text, mod.shortName)}`));
+      openItems.forEach(i => plainTextLines.push(` - ${i.inProgress ? '(angefangen)' : '(offen)'} ${stripModuleBracketsFromText(i.text, mod.shortName)}`));
     }
   }
+
   if (!upcomingTasksHtml) {
-    upcomingTasksHtml = '<p style="color: #555;">Für diese Woche stehen laut Semesterplan keine Aufgaben an.</p>';
+    upcomingTasksHtml = '<p style="color: #117864; font-weight: 600;">🎉 Alle Aufgaben für diese Woche sind bereits erledigt!</p>';
   }
 
   let overdueTasksHtml = '';
@@ -1152,7 +1443,7 @@ function buildEmailHtmlObject() {
         <p style="margin: 4px 0 0 0; opacity: 0.9; font-size: 14px;">${escapeHtml(upcomingWeekLabel)} • Wochenstart am Montag (${mondayStr})</p>
       </div>
       <div style="padding: 20px 24px; color: #2C3E50;">
-        <h3 style="margin-top: 0; color: ${primaryColor}; border-bottom: 1px solid ${borderCol}; padding-bottom: 6px;">Aufgaben für diese Woche</h3>
+        <h3 style="margin-top: 0; color: ${primaryColor}; border-bottom: 1px solid ${borderCol}; padding-bottom: 6px;">Noch offene Aufgaben dieser Woche</h3>
         ${upcomingTasksHtml}
         <h3 style="margin-top: 24px; color: ${primaryColor}; border-bottom: 1px solid ${borderCol}; padding-bottom: 6px;">Dein aktueller Gesamt-Lernfortschritt (${statsObj.overallPct} %)</h3>
         ${progressHtml}
@@ -1186,7 +1477,7 @@ function renderEmailPreview() {
   if (infoEl) {
     infoEl.textContent = lastSent
       ? `✅ Letztes automatisches Wochen-Briefing gesendet am: ${lastSent}`
-      : `ℹ️ Automatischer Versand ist bereit und wird bei aktiver Google-Verbindung zum Wochenstart/Sonntag ausgelöst.`;
+      : `ℹ️ Automatischer Versand gleicht vor dem Senden den aktuellen Stand offener Aufgaben ab.`;
   }
 }
 
