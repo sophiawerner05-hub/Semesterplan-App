@@ -43,8 +43,11 @@
         <button class="drawer-item active" id="drawerTabTable" onclick="switchTab('table'); closeSideDrawer();">
           <span>📊</span> <span>Semesterplan (Tabelle)</span>
         </button>
+        <button class="drawer-item" id="drawerTabTime" onclick="switchTab('time'); closeSideDrawer();">
+          <span>⏱️</span> <span>Zeiterfassung, Uhr &amp; Pomodoro</span>
+        </button>
         <button class="drawer-item" id="drawerTabWeek" onclick="switchTab('week'); closeSideDrawer();">
-          <span>🗓️</span> <span>Wochenübersicht &amp; Pomodoro</span>
+          <span>🗓️</span> <span>Wochenübersicht</span>
         </button>
         <button class="drawer-item" id="drawerTabFocus" onclick="switchTab('focus'); closeSideDrawer();">
           <span>🎯</span> <span>Wochen-Fokus &amp; Rückstände</span>
@@ -174,7 +177,7 @@
         </div>
       </div>
 
-      <!-- KOMPAKTE GLOBAL-POMODORO-LEISTE (IMMER SICHTBAR AUSSER IN DOKUMENTEN & WOCHENÜBERSICHT) -->
+      <!-- KOMPAKTE GLOBAL-POMODORO-LEISTE -->
       <div class="pomodoro-bar no-print" id="pomodoroTimerBar">
         <div class="pomodoro-left">
           <span class="pomodoro-badge" id="pomodoroStatusLabel">🎯 Fokus-Phase</span>
@@ -194,7 +197,7 @@
           <button type="button" class="btn btn-outline btn-sm" onclick="resetPomodoroTimer()">↺ Reset</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
           <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="switchTab('week')">🗓️ Zur Wochenübersicht</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="switchTab('time')">⏱️ Zeiterfassung</button>
         </div>
       </div>
 
@@ -205,6 +208,7 @@
       <div class="toolbar no-print">
         <div class="tabs">
           <button class="tab-btn active" id="tabBtnTable" onclick="switchTab('table')">📊 Semesterplan</button>
+          <button class="tab-btn" id="tabBtnTime" onclick="switchTab('time')">⏱️ Zeiterfassung &amp; Pomodoro</button>
           <button class="tab-btn" id="tabBtnWeek" onclick="switchTab('week')">🗓️ Wochenübersicht</button>
           <button class="tab-btn" id="tabBtnFocus" onclick="switchTab('focus')">🎯 Wochen-Fokus &amp; Rückstände</button>
           <button class="tab-btn" id="tabBtnDocs" onclick="switchTab('docs')">📁 Modul-Dokumente</button>
@@ -231,7 +235,93 @@
         </table>
       </div>
 
-      <!-- TAB NEU: WOCHENÜBERSICHT MIT WOCHEN-FORTSCHRITTSRING, UHR + POMODORO & EINZELNEN AUFGABEN-TIMERN -->
+      <!-- EIGENE SEITE: ZEITERFASSUNG, GROSSE ZEIGERUHR, POMODORO & VERHÄLTNIS-BALKEN -->
+      <div id="viewTime" class="hidden">
+        <div class="focus-toolbar no-print">
+          <label for="timeWeekSelect" class="focus-label">Woche für Zeiterfassung &amp; Verhältnisse:</label>
+          <select id="timeWeekSelect" class="select-box" onchange="renderTimeStudioView()"></select>
+          <button type="button" class="btn btn-outline btn-sm" onclick="selectCurrentWeekInTimeStudio()">📍 Momentane Woche</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllWeekTimes()">↺ Zeiten dieser Woche auf 0</button>
+        </div>
+
+        <!-- TOP-GRID: GROSSE ANALOGE ZEIGERUHR + POMODORO STEUERUNG RECHTS WOCHENFORTSCHRITT -->
+        <div class="time-studio-top-grid">
+          <div class="panel analog-pomodoro-card">
+            <div class="analog-clock-stage">
+              <svg id="analogClockSvg" class="analog-clock-svg" viewBox="0 0 200 200" aria-label="Analoge Uhr">
+                <circle cx="100" cy="100" r="92" class="clock-face-circle"></circle>
+                <circle cx="100" cy="100" r="82" class="clock-inner-ring"></circle>
+                <g id="clockTicksLayer"></g>
+                <line id="clockHourHand" x1="100" y1="100" x2="100" y2="54" class="clock-hand-hour"></line>
+                <line id="clockMinuteHand" x1="100" y1="100" x2="100" y2="34" class="clock-hand-minute"></line>
+                <line id="clockSecondHand" x1="100" y1="112" x2="100" y2="26" class="clock-hand-second"></line>
+                <circle cx="100" cy="100" r="5.5" class="clock-center-cap"></circle>
+              </svg>
+              <div class="week-live-clock" id="timeStudioDigitalClock">--:--:--</div>
+            </div>
+
+            <div class="pomodoro-studio-controls">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="pomodoro-badge" id="studioPomoModeBadge">🎯 Fokus-Phase</span>
+                <select id="studioPomoPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
+                  <option value="25_5">25 / 5 Min. (Klassisch)</option>
+                  <option value="50_10">50 / 10 Min. (Deep Work)</option>
+                  <option value="15_3">15 / 3 Min. (Kurz-Sprint)</option>
+                  <option value="45_15">45 / 15 Min. (Intensiv)</option>
+                </select>
+              </div>
+
+              <div class="pomodoro-studio-readout">
+                <div class="pomodoro-studio-countdown" id="studioPomoCountdown">25:00</div>
+                <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Keine Aufgabe ausgewählt</div>
+              </div>
+
+              <select id="studioPomoTaskSelect" class="select-box" onchange="onPomodoroTaskSelectChange(this.value)" title="Aufgabe auswählen">
+                <option value="">– Aufgabe für Pomodoro &amp; Zeiterfassung wählen –</option>
+              </select>
+
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
+                <button type="button" class="btn btn-outline" onclick="resetPomodoroTimer()">↺ Reset</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('longBreak')">🌿 Lang</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel week-ring-panel" id="timeStudioWeekRingCard"></div>
+        </div>
+
+        <!-- ZEITVERHÄLTNIS-BALKEN: FÄCHER (LINKS) & AUFGABEN INNERHALB DER FÄCHER (RECHTS) -->
+        <div class="ratios-grid">
+          <div class="panel">
+            <h2>
+              <span>📊 Zeitverhältnis zwischen Fächern</span>
+              <span id="totalWeekTimeBadge" class="focus-progress-badge"></span>
+            </h2>
+            <div id="moduleTimeRatioContainer"></div>
+          </div>
+          <div class="panel">
+            <h2>
+              <span>🧩 Zeitverhältnis der Aufgaben innerhalb der Fächer</span>
+              <span class="focus-progress-badge">Anteil am Fach</span>
+            </h2>
+            <div id="taskTimeRatioContainer"></div>
+          </div>
+        </div>
+
+        <!-- AUFGABEN DER MOMENTANEN / AUSGEWÄHLTEN WOCHE MIT EINZELNEM POMODORO, BEARBEITEN & ZURÜCKSETZEN -->
+        <div class="panel">
+          <h2>
+            <span id="timeStudioTasksHeading">📋 Aufgaben der momentanen Woche</span>
+            <span id="timeStudioTasksCountBadge" class="focus-progress-badge"></span>
+          </h2>
+          <div id="timeStudioTasksContainer" class="week-overview-modules-grid"></div>
+        </div>
+      </div>
+
+      <!-- TAB: WOCHENÜBERSICHT MIT WOCHEN-FORTSCHRITTSRING, UHR + POMODORO & EINZELNEN AUFGABEN-TIMERN -->
       <div id="viewWeek" class="hidden">
         <div class="focus-toolbar no-print">
           <label for="weekOverviewSelect" class="focus-label">Woche auswählen:</label>
@@ -240,12 +330,9 @@
           <button type="button" class="btn btn-primary btn-sm" onclick="openTaskModal(parseInt(document.getElementById('weekOverviewSelect').value, 10))">➕ Aufgabe in dieser Woche</button>
         </div>
 
-        <!-- TOP-BEREICH DER WOCHENÜBERSICHT: LINKS WOCHEN-FORTSCHRITTSRING, RECHTS UHR + POMODORO -->
         <div class="week-overview-top-grid">
-          <!-- LINKS: WOCHEN-FORTSCHRITTSRING -->
           <div class="panel week-ring-panel" id="weekOverviewRingContainer"></div>
 
-          <!-- RECHTS: UHR + POMODORO TIMER -->
           <div class="panel week-pomodoro-panel">
             <div class="week-clock-header">
               <div>
@@ -281,7 +368,6 @@
           </div>
         </div>
 
-        <!-- AUFGABEN DIESER WOCHE (JEDE EINZELN MIT POMODORO- & ZEITERFASSUNGS-BUTTON) -->
         <div class="panel" style="margin-top: 16px;">
           <h2>
             <span id="weekOverviewTasksHeading">📋 Aufgaben dieser Woche</span>
@@ -380,17 +466,17 @@
         <span class="ios-nav-icon">📊</span>
         <span class="ios-nav-label">Plan</span>
       </button>
-      <button class="ios-nav-item" id="iosTabWeek" onclick="switchTab('week')">
-        <span class="ios-nav-icon">🗓️</span>
-        <span class="ios-nav-label">Woche</span>
+      <button class="ios-nav-item" id="iosTabTime" onclick="switchTab('time')">
+        <span class="ios-nav-icon">⏱️</span>
+        <span class="ios-nav-label">Zeit</span>
       </button>
       <button class="ios-nav-item" id="iosTabAdd" onclick="openTaskModal()">
         <span class="ios-nav-icon ios-add-circle">＋</span>
-        <span class="ios-nav-label">Aufgabe</span>
+        <span class="ios-nav-label">Neu</span>
       </button>
-      <button class="ios-nav-item" id="iosTabFocus" onclick="switchTab('focus')">
-        <span class="ios-nav-icon">🎯</span>
-        <span class="ios-nav-label">Fokus</span>
+      <button class="ios-nav-item" id="iosTabWeek" onclick="switchTab('week')">
+        <span class="ios-nav-icon">🗓️</span>
+        <span class="ios-nav-label">Woche</span>
       </button>
       <button class="ios-nav-item" id="iosTabDocs" onclick="switchTab('docs')">
         <span class="ios-nav-icon">📁</span>
@@ -643,6 +729,41 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" onclick="closeModal('deletedTasksModal')">Schließen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 8: ZEITERFASSUNG BEARBEITEN ODER ZURÜCKSETZEN -->
+  <div class="modal-backdrop" id="editTaskTimeModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>⏱️ Zeiterfassung bearbeiten / zurücksetzen</h3>
+        <button class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="timeEditWeekIdx" value="">
+        <input type="hidden" id="timeEditShortName" value="">
+        <input type="hidden" id="timeEditItemIdx" value="">
+        <p class="modal-hint" id="timeEditTaskLabel"></p>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="timeEditHoursInput">Stunden</label>
+            <input type="number" id="timeEditHoursInput" min="0" max="999" value="0">
+          </div>
+          <div class="form-group">
+            <label for="timeEditMinutesInput">Minuten</label>
+            <input type="number" id="timeEditMinutesInput" min="0" max="59" value="0">
+          </div>
+          <div class="form-group">
+            <label for="timeEditSecondsInput">Sekunden</label>
+            <input type="number" id="timeEditSecondsInput" min="0" max="59" value="0">
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Auf 0 zurücksetzen</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
+        <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
       </div>
     </div>
   </div>

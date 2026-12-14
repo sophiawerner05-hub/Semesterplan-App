@@ -52,6 +52,17 @@ function formatDurationHM(seconds) {
   return `${mins}m ${String(remSec).padStart(2, '0')}s`;
 }
 
+function formatDurationClock(seconds) {
+  const sec = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(sec / 3600);
+  const mins = Math.floor((sec % 3600) / 60);
+  const remSec = sec % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`;
+}
+
 /* =========================================================
    2. EINDEUTIGE SIGNATUREN & HASHES FÜR AUFGABEN & LÖSCH-SPERREN
    ========================================================= */
@@ -324,7 +335,9 @@ function loadState() {
             const list = week.cells[mod.shortName] ? week.cells[mod.shortName] : [];
             list.forEach(item => {
               item.text = stripModuleBracketsFromText(item.text, mod.shortName);
-              if (typeof item.elapsedSec !== 'number') item.elapsedSec = 0;
+              if (typeof item.elapsedSec !== 'number' || isNaN(item.elapsedSec)) {
+                item.elapsedSec = 0;
+              }
             });
           }
         }
