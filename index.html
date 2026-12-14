@@ -23,7 +23,7 @@
     <span>🔄 Loslassen zum Synchronisieren &amp; Aktualisieren...</span>
   </div>
 
-  <!-- IPHONE / MOBILE WRAPPER -->
+  <!-- IPHONE / IPAD / MOBILE WRAPPER -->
   <div id="iphoneDeviceWrapper" class="iphone-device-wrapper">
     <!-- SEITEN-MENÜLEISTE (SLIDE-OUT NAVIGATION DRAWER FÜR HANDY & DESKTOP) -->
     <div class="side-drawer-backdrop" id="sideDrawerBackdrop" onclick="closeSideDrawer()"></div>
@@ -44,7 +44,7 @@
           <span>📊</span> <span>Semesterplan (Tabelle)</span>
         </button>
         <button class="drawer-item" id="drawerTabTime" onclick="switchTab('time'); closeSideDrawer();">
-          <span>⏱️</span> <span>Zeiterfassung, Zeigeruhr &amp; Pomodoro</span>
+          <span>⏱️</span> <span>Zeiterfassung &amp; Pomodoro</span>
         </button>
         <button class="drawer-item" id="drawerTabFocus" onclick="switchTab('focus'); closeSideDrawer();">
           <span>🎯</span> <span>Wochen-Fokus &amp; Rückstände</span>
@@ -56,15 +56,24 @@
           <span>📧</span> <span>Wochen-Briefing (E-Mail)</span>
         </button>
 
-        <div class="drawer-section-title">Handy-Darstellung &amp; Sync</div>
+        <div class="drawer-section-title">Geräte- &amp; Handy-Ansicht</div>
+        <button class="drawer-item" onclick="setDevicePreviewMode('iphone'); closeSideDrawer();">
+          <span>📱</span> <span>iPhone-Variante aktivieren</span>
+        </button>
+        <button class="drawer-item" onclick="setDevicePreviewMode('ipad'); closeSideDrawer();">
+          <span>💻</span> <span>iPad-Variante aktivieren</span>
+        </button>
+        <button class="drawer-item" onclick="setDevicePreviewMode('desktop'); closeSideDrawer();">
+          <span>🖥️</span> <span>Standard-Ansicht aktivieren</span>
+        </button>
         <button class="drawer-item" onclick="toggleMobileLayoutStyle(); closeSideDrawer();">
           <span>📐</span> <span id="drawerMobileLayoutLabel">Handy-Ansicht: Kompakt ⇄ Liste</span>
         </button>
+
+        <div class="drawer-section-title">Sync &amp; Aufgaben</div>
         <button class="drawer-item" onclick="closeSideDrawer(); handleGooglePrimaryClick();">
           <span>🔄</span> <span>Google Sync (Drive, Tasks &amp; Kalender)</span>
         </button>
-
-        <div class="drawer-section-title">Weitere Aktionen</div>
         <button class="drawer-item" onclick="closeSideDrawer(); openTaskModal();">
           <span>➕</span> <span>Neue Aufgabe anlegen</span>
         </button>
@@ -79,9 +88,6 @@
         </button>
         <button class="drawer-item" onclick="closeSideDrawer(); openPdfModal();">
           <span>🖨️</span> <span>Farbiger PDF-Export</span>
-        </button>
-        <button class="drawer-item" onclick="closeSideDrawer(); toggleIphoneView();">
-          <span>📱</span> <span id="drawerIphoneToggleText">Handy-Vorschau umschalten</span>
         </button>
         <button class="drawer-item" onclick="closeSideDrawer(); openModal('googleSetupModal');">
           <span>⚙️</span> <span>Google-Kopplung &amp; Einstellungen</span>
@@ -133,6 +139,12 @@
             <div class="theme-menu hidden" id="themeMenu"></div>
           </div>
 
+          <select id="deviceVariantSelect" class="select-box" style="padding:7px 10px; font-size:0.8rem;" onchange="setDevicePreviewMode(this.value)" title="Geräte-Variante (Desktop / iPhone / iPad)">
+            <option value="desktop">🖥️ Desktop</option>
+            <option value="iphone">📱 iPhone</option>
+            <option value="ipad">💻 iPad</option>
+          </select>
+
           <button class="btn btn-header" onclick="openTaskModal()" title="Neue Aufgabe anlegen">➕ Neue Aufgabe</button>
           <button class="btn btn-header" onclick="openDeletedTasksModal()" title="Gelöschte Aufgaben anzeigen &amp; wiederherstellen">♻️ Gelöschte</button>
           <button class="btn btn-header" onclick="openUploadDocModal()" title="Dokumente hochladen">📁 + Dokument</button>
@@ -168,8 +180,8 @@
           <a href="https://tasks.google.com/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">✅ Tasks</a>
           <a href="https://drive.google.com/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">📂 Drive</a>
           <a href="https://mail.google.com/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">✉️ Gmail</a>
-          <button class="btn btn-outline btn-sm" id="iphoneViewBtn" onclick="toggleIphoneView()" title="Handy-Ansicht ein-/ausschalten">📱 Handy-Ansicht</button>
-          <button class="btn btn-outline btn-sm hidden" id="landscapeToggleBtn" onclick="toggleLandscapePreview()" title="Handy-Vorschau zwischen Hoch- und Querformat drehen">🔄 Querformat</button>
+          <button class="btn btn-outline btn-sm" id="iphoneViewBtn" onclick="cycleDevicePreviewMode()" title="Zwischen Desktop, iPhone und iPad wechseln">📱 iPhone / iPad</button>
+          <button class="btn btn-outline btn-sm hidden" id="landscapeToggleBtn" onclick="toggleLandscapePreview()" title="Vorschau zwischen Hoch- und Querformat drehen">🔄 Querformat</button>
           <button class="btn btn-outline btn-sm" onclick="openPdfModal()" title="Farbige PDF-Vorschau &amp; Export öffnen">🖨️ PDF</button>
         </div>
       </div>
@@ -231,7 +243,7 @@
         </table>
       </div>
 
-      <!-- EIGENE SEITE: ZEITERFASSUNG, GROSSE ZEIGERUHR, POMODORO, KREISSTATISTIK & VERHÄLTNIS-BALKEN -->
+      <!-- EIGENE SEITE: ZEITERFASSUNG, RUNDE POMODORO-FÜLLUHR, DIGITALUHR (HH:MM), WOCHENKREIS & AUFGABEN-VERHÄLTNISSE -->
       <div id="viewTime" class="hidden">
         <div class="focus-toolbar no-print">
           <label for="timeWeekSelect" class="focus-label">Woche auswählen:</label>
@@ -240,68 +252,56 @@
           <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllWeekTimes()">↺ Zeiten dieser Woche auf 0</button>
         </div>
 
-        <!-- TOP-GRID: GROSSE RUNDE ZEIGERUHR + POMODORO RECHTS WOCHEN-KREISSTATISTIK -->
-        <div class="time-studio-top-grid">
-          <div class="panel analog-pomodoro-card">
-            <div class="analog-clock-stage">
-              <svg id="analogClockSvg" class="analog-clock-svg" viewBox="0 0 200 200" aria-label="Runde Zeigeruhr">
-                <circle cx="100" cy="100" r="92" class="clock-face-circle"></circle>
-                <circle cx="100" cy="100" r="82" class="clock-inner-ring"></circle>
-                <g id="clockTicksLayer"></g>
-                <line id="clockHourHand" x1="100" y1="100" x2="100" y2="54" class="clock-hand-hour"></line>
-                <line id="clockMinuteHand" x1="100" y1="100" x2="100" y2="34" class="clock-hand-minute"></line>
-                <line id="clockSecondHand" x1="100" y1="112" x2="100" y2="26" class="clock-hand-second"></line>
-                <circle cx="100" cy="100" r="5.5" class="clock-center-cap"></circle>
-              </svg>
-              <div class="week-live-clock" id="timeStudioDigitalClock">--:--:--</div>
-            </div>
+        <!-- POMODORO-KARTE MIT RUNDER FÜLLUHR & DIGITALER HH:MM-ANZEIGE -->
+        <div class="panel pomodoro-studio-card">
+          <div class="pomodoro-fill-clock-box">
+            <svg id="pomodoroFillSvg" class="pomodoro-fill-svg" viewBox="0 0 160 160" aria-label="Pomodoro Fülluhr">
+              <circle cx="80" cy="80" r="68" class="pomo-ring-track"></circle>
+              <circle id="pomodoroFillCircle" cx="80" cy="80" r="68" class="pomo-ring-fill"></circle>
+              <text x="80" y="76" text-anchor="middle" class="pomo-ring-countdown" id="studioPomoCountdown">25:00</text>
+              <text x="80" y="94" text-anchor="middle" class="pomo-ring-sub" id="studioPomoFillPctLabel">0% gefüllt</text>
+            </svg>
 
-            <div class="pomodoro-studio-controls">
-              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span class="pomodoro-badge" id="studioPomoModeBadge">🎯 Fokus-Phase</span>
-                <select id="studioPomoPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
-                  <option value="25_5">25 / 5 Min. (Klassisch)</option>
-                  <option value="50_10">50 / 10 Min. (Deep Work)</option>
-                  <option value="15_3">15 / 3 Min. (Kurz-Sprint)</option>
-                  <option value="45_15">45 / 15 Min. (Intensiv)</option>
-                </select>
-              </div>
-
-              <div class="pomodoro-studio-readout">
-                <div class="pomodoro-studio-countdown" id="studioPomoCountdown">25:00</div>
-                <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Keine Aufgabe ausgewählt</div>
-              </div>
-
-              <select id="studioPomoTaskSelect" class="select-box" onchange="onPomodoroTaskSelectChange(this.value)" title="Aufgabe auswählen">
-                <option value="">– Aufgabe für Pomodoro &amp; Zeiterfassung wählen –</option>
-              </select>
-
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-primary" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
-                <button type="button" class="btn btn-outline" onclick="resetPomodoroTimer()">↺ Reset</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
-                <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('longBreak')">🌿 Lang</button>
-              </div>
+            <div class="digital-hm-box">
+              <span class="digital-hm-label">Uhrzeit</span>
+              <span class="digital-hm-value" id="digitalHoursMinutesDisplay">--:--</span>
             </div>
           </div>
 
-          <div class="panel week-ring-panel" id="timeStudioWeekRingCard"></div>
+          <div class="pomodoro-studio-controls">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="pomodoro-badge" id="studioPomoModeBadge">🎯 Fokus-Phase</span>
+              <select id="studioPomoPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
+                <option value="25_5">25 / 5 Min. (Klassisch)</option>
+                <option value="50_10">50 / 10 Min. (Deep Work)</option>
+                <option value="15_3">15 / 3 Min. (Kurz-Sprint)</option>
+                <option value="45_15">45 / 15 Min. (Intensiv)</option>
+              </select>
+            </div>
+
+            <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Keine Aufgabe ausgewählt</div>
+
+            <select id="studioPomoTaskSelect" class="select-box" onchange="onPomodoroTaskSelectChange(this.value)" title="Aufgabe auswählen">
+              <option value="">– Aufgabe für Pomodoro &amp; Zeiterfassung wählen –</option>
+            </select>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
+              <button type="button" class="btn btn-outline" onclick="resetPomodoroTimer()">↺ Reset</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('longBreak')">🌿 Lang</button>
+            </div>
+          </div>
         </div>
 
-        <!-- ZEITVERHÄLTNIS-BALKEN: FÄCHER (LINKS) & AUFGABEN INNERHALB DER FÄCHER (RECHTS) -->
+        <!-- LINKS: WOCHEN-KREISSTATISTIK (MODULE & AUFGABENTYP-NUANCEN) — RECHTS: VERHÄLTNISSE DER AUFGABEN IM MODUL -->
         <div class="ratios-grid">
+          <div class="panel week-ring-panel" id="timeStudioWeekRingCard"></div>
           <div class="panel">
             <h2>
-              <span>📊 Zeitverhältnis zwischen Fächern</span>
+              <span>🧩 Zeitverhältnisse der Aufgaben im Modul</span>
               <span id="totalWeekTimeBadge" class="focus-progress-badge"></span>
-            </h2>
-            <div id="moduleTimeRatioContainer"></div>
-          </div>
-          <div class="panel">
-            <h2>
-              <span>🧩 Zeitverhältnis der Aufgaben innerhalb der Fächer</span>
-              <span class="focus-progress-badge">Anteil am Fach</span>
             </h2>
             <div id="taskTimeRatioContainer"></div>
           </div>

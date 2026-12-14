@@ -824,7 +824,7 @@ header {
 }
 
 /* =========================================================
-   6. CONTAINER, STATUS STRIP, ZEITERFASSUNG-SEITE, ZEIGERUHR & VERHÄLTNIS-BALKEN
+   6. CONTAINER, STATUS STRIP, POMODORO-RING, DIGITALUHR & WOCHENKREIS
    ========================================================= */
 .container {
   max-width: 1440px;
@@ -915,79 +915,68 @@ header {
   flex-wrap: wrap;
 }
 
-/* ZEITERFASSUNGS-SEITE: TOP-GRID (GROSSE ZEIGERUHR + POMODORO + WOCHEN-KREISSTATISTIK) */
-.time-studio-top-grid {
-  display: grid;
-  grid-template-columns: 1.25fr 1fr;
-  gap: 16px;
-  align-items: stretch;
-  margin-bottom: 16px;
-}
-@media (max-width: 960px) {
-  .time-studio-top-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.analog-pomodoro-card {
+/* POMODORO-STUDIO: RUNDE FÜLLUHR + DIGITALUHR (HH:MM) */
+.pomodoro-studio-card {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 20px;
   flex-wrap: wrap;
+  margin-bottom: 16px;
 }
-.analog-clock-stage {
+.pomodoro-fill-clock-box {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.pomodoro-fill-svg {
+  width: 156px;
+  height: 156px;
   flex-shrink: 0;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.1));
 }
-.analog-clock-svg {
-  width: 184px;
-  height: 184px;
-  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.12));
-}
-.clock-face-circle {
-  fill: var(--card-bg);
-  stroke: var(--primary);
-  stroke-width: 5;
-}
-.clock-inner-ring {
+.pomo-ring-track {
   fill: var(--primary-light);
   stroke: var(--primary-border);
-  stroke-width: 1.5;
+  stroke-width: 12;
 }
-.clock-tick-major {
-  stroke: var(--primary-dark);
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-.clock-tick-minor {
-  stroke: var(--text-muted);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  opacity: 0.65;
-}
-.clock-hand-hour {
-  stroke: var(--primary-dark);
-  stroke-width: 5.5;
-  stroke-linecap: round;
-}
-.clock-hand-minute {
+.pomo-ring-fill {
+  fill: none;
   stroke: var(--primary);
-  stroke-width: 4;
+  stroke-width: 12;
   stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 80px 80px;
+  transition: stroke-dashoffset 0.35s ease;
 }
-.clock-hand-second {
-  stroke: #E11D48;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.clock-center-cap {
+.pomo-ring-countdown {
+  font-size: 24px;
+  font-weight: 800;
   fill: var(--primary-dark);
 }
-.week-live-clock {
+.pomo-ring-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  fill: var(--text-muted);
+}
+.digital-hm-box {
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 112px;
+}
+.digital-hm-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  display: block;
+}
+.digital-hm-value {
   font-variant-numeric: tabular-nums;
-  font-size: 1.2rem;
+  font-size: 1.45rem;
   font-weight: 800;
   color: var(--primary-dark);
 }
@@ -998,27 +987,29 @@ header {
   flex-direction: column;
   gap: 10px;
 }
-.pomodoro-studio-readout {
+.pomodoro-studio-task {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--primary-dark);
   background: var(--primary-light);
   border: 1px solid var(--primary-border);
-  border-radius: 12px;
-  padding: 12px 14px;
-}
-.pomodoro-studio-countdown {
-  font-variant-numeric: tabular-nums;
-  font-size: 2.25rem;
-  font-weight: 800;
-  color: var(--primary-dark);
-  line-height: 1.1;
-}
-.pomodoro-studio-task {
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--text-main);
-  margin-top: 4px;
+  border-radius: 8px;
+  padding: 7px 10px;
 }
 
-/* KREISSTATISTIK DER WOCHE MIT MODULFARBEN & AUFGABENTYP-NUANCEN */
+/* WOCHEN-KREISSTATISTIK (LINKS) & AUFGABEN-VERHÄLTNISSE (RECHTS) */
+.ratios-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 16px;
+  margin-bottom: 16px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .ratios-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .week-ring-panel {
   display: flex;
   flex-direction: column;
@@ -1028,12 +1019,12 @@ header {
   gap: 12px;
 }
 .week-donut-svg {
-  width: 150px;
-  height: 150px;
+  width: 176px;
+  height: 176px;
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.08));
 }
 .week-donut-center-pct {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 800;
   fill: var(--primary-dark);
 }
@@ -1060,34 +1051,6 @@ header {
   border-radius: 7px;
   padding: 5px 8px;
   font-weight: 600;
-}
-
-/* VERHÄLTNIS-BALKEN (FÄCHER & AUFGABEN INNERHALB DER FÄCHER) */
-.ratios-grid {
-  display: grid;
-  grid-template-columns: 1fr 1.25fr;
-  gap: 16px;
-  margin-bottom: 16px;
-}
-@media (max-width: 960px) {
-  .ratios-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.stacked-ratio-bar {
-  width: 100%;
-  height: 22px;
-  border-radius: 999px;
-  background: var(--primary-border);
-  overflow: hidden;
-  display: flex;
-  margin: 10px 0 12px 0;
-  border: 1px solid var(--primary-border);
-}
-.stacked-ratio-seg {
-  height: 100%;
-  transition: width 0.3s ease;
-  min-width: 2px;
 }
 .ratio-legend-list {
   display: flex;
@@ -2447,7 +2410,7 @@ tr.summary-bar-row td:first-child {
 }
 
 /* =========================================================
-   12. HANDY- & IPHONE-VORSCHAU AUF DEM LAPTOP
+   12. HANDY / IPHONE & IPAD VARIANTE AUF DEM DESKTOP
    ========================================================= */
 .ios-bottom-nav {
   display: none;
@@ -2476,8 +2439,12 @@ tr.summary-bar-row td:first-child {
     padding-bottom: 74px;
     transition: width 0.25s ease;
   }
+  body.iphone-view-mode.ipad-device-mode .iphone-device-wrapper {
+    width: 820px;
+    border-radius: 26px;
+  }
   body.iphone-view-mode.landscape-mode .iphone-device-wrapper {
-    width: 890px;
+    width: 960px;
   }
 }
 body.iphone-view-mode .mobile-current-week-banner,
@@ -2490,6 +2457,9 @@ body.iphone-view-mode header {
   position: sticky;
   top: 0;
   z-index: 200;
+}
+body.iphone-view-mode.ipad-device-mode header {
+  border-radius: 18px 18px 0 0;
 }
 body.iphone-view-mode .mobile-current-week-banner {
   position: sticky;
@@ -2517,6 +2487,9 @@ body.iphone-view-mode.mobile-list-view .dashboard-grid,
 body.iphone-view-mode.mobile-compact-view .dashboard-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 8px !important;
+}
+body.iphone-view-mode.ipad-device-mode .dashboard-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
 }
 body.iphone-view-mode .stat-card {
   padding: 9px 10px;
@@ -2546,9 +2519,11 @@ body.iphone-view-mode .select-box {
 body.iphone-view-mode .focus-grid,
 body.iphone-view-mode .form-grid,
 body.iphone-view-mode .week-overview-modules-grid,
-body.iphone-view-mode .time-studio-top-grid,
 body.iphone-view-mode .ratios-grid {
   grid-template-columns: 1fr;
+}
+body.iphone-view-mode.ipad-device-mode .week-overview-modules-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 body.iphone-view-mode .docs-compact-grid {
   grid-template-columns: 1fr;
@@ -2665,6 +2640,9 @@ body.iphone-view-mode .ios-bottom-nav {
   z-index: 190;
   margin-top: auto;
 }
+body.iphone-view-mode.ipad-device-mode .ios-bottom-nav {
+  border-radius: 0 0 18px 18px;
+}
 [data-theme="dark"] body.iphone-view-mode .ios-bottom-nav,
 [data-theme="obsidian"] body.iphone-view-mode .ios-bottom-nav,
 [data-theme="cosmos"] body.iphone-view-mode .ios-bottom-nav,
@@ -2711,6 +2689,10 @@ body.iphone-view-mode.landscape-mode thead tr.general-docs-row {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
 }
+body.iphone-view-mode.ipad-device-mode.mobile-compact-view tbody tr,
+body.iphone-view-mode.ipad-device-mode.mobile-compact-view thead tr.general-docs-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
 body.iphone-view-mode.mobile-compact-view tbody tr td.week-col,
 body.iphone-view-mode.mobile-compact-view thead tr.general-docs-row td:first-child,
 body.iphone-view-mode.landscape-mode tbody tr td.week-col,
@@ -2723,7 +2705,7 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
 }
 
 /* =========================================================
-   13. NATIVES SMARTPHONE-LAYOUT AUF ECHTEN HANDYS (<= 768px)
+   13. NATIVES SMARTPHONE- & TABLET-LAYOUT (<= 768px)
    ========================================================= */
 @media (max-width: 768px) {
   body,
@@ -2806,7 +2788,6 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
   .focus-grid,
   .form-grid,
   .week-overview-modules-grid,
-  .time-studio-top-grid,
   .ratios-grid {
     grid-template-columns: 1fr;
   }
@@ -2983,8 +2964,7 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
   thead tr.general-docs-row td:first-child {
     grid-column: 1 / -1 !important;
   }
-  .focus-grid,
-  .time-studio-top-grid {
+  .focus-grid {
     grid-template-columns: 1.1fr 1.2fr !important;
   }
   .docs-compact-grid {
