@@ -1326,16 +1326,20 @@ header {
 /* =========================================================
    7. KONSTANTE ANSICHTSAUSWAHLLEISTE (TOOLBAR & TABS)
    ========================================================= */
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
-  min-height: 48px;
-  align-content: center;
-}
+   .sticky-view-toolbar {
+     position: sticky;
+     top: calc(var(--sticky-header-offset, 66px) + var(--live-banner-offset, 0px));
+     z-index: 180;
+     background: var(--bg-page);
+     padding: 6px 0;
+     margin-bottom: 16px;
+     min-height: 54px;
+     display: flex;
+     flex-wrap: wrap;
+     justify-content: space-between;
+     align-items: center;
+     gap: 12px;
+   }
 .tabs {
   display: flex;
   align-items: center;

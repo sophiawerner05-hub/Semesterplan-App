@@ -6,7 +6,7 @@
 var draggedTaskInfo = null;
 var searchDebounceTimer = null;
 
-var activeTaskTimer = null; // { weekIdx, shortName, itemIdx, startedAt }
+var activeTaskTimer = null; // { weekIdx, shortName, itemIdx, startedAt, initialElapsedSec }
 var taskTimerTickerId = null;
 
 const POMODORO_PRESETS = {
@@ -22,7 +22,9 @@ var pomodoroState = {
   remainingSec: 25 * 60,
   running: false,
   intervalId: null,
-  linkedTaskKey: ''
+  linkedTaskKey: '',
+  cycleCount: 1,
+  sessionElapsedSec: 0
 };
 
 var devicePreviewMode = 'desktop'; // 'desktop' | 'iphone' | 'ipad'
@@ -86,9 +88,6 @@ function debouncedRenderAll() {
   }, 160);
 }
 
-/* =========================================================
-   GERÄTE-VARIANTE (DESKTOP / IPHONE / IPAD)
-   ========================================================= */
 function setDevicePreviewMode(mode, showFeedback = true) {
   const valid = ['desktop', 'iphone', 'ipad'].includes(mode) ? mode : 'desktop';
   devicePreviewMode = valid;
@@ -106,6 +105,7 @@ function setDevicePreviewMode(mode, showFeedback = true) {
 
   if (typeof updateIphoneBtnState === 'function') updateIphoneBtnState();
   if (typeof updateStickyHeaderOffset === 'function') updateStickyHeaderOffset();
+  updateLiveTrackingBanner();
 
   if (showFeedback) {
     const labelMap = {
@@ -123,9 +123,6 @@ function cycleDevicePreviewMode() {
   setDevicePreviewMode(next, true);
 }
 
-/* =========================================================
-   MODULFARBEN (JE FARBSCHEMA) & AUFGABENTYP-NUANCEN
-   ========================================================= */
 function getModuleBaseColor(modIndex) {
   const varName = `--mod-${(modIndex % 5) + 1}`;
   const val = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
@@ -165,9 +162,6 @@ function getNuancedTaskColor(baseHex, typeKey) {
   return adjustHexColor(baseHex, 42);
 }
 
-/* =========================================================
-   DIGITALE HH:MM-UHR, LIVE-BANNER, ZEITERFASSUNG & POMODORO-FÜLLUHR
-   ========================================================= */
 function updateLiveClockDisplay() {
   const now = new Date();
   const hrs = String(now.getHours()).padStart(2, '0');
@@ -188,10 +182,14 @@ function updateLiveTrackingBanner() {
   const isRunning = Boolean(activeTaskTimer) || Boolean(pomodoroState.running);
   if (!isRunning) {
     bar.classList.remove('active');
+    document.documentElement.style.setProperty('--live-banner-offset', '0px');
     return;
   }
 
   bar.classList.add('active');
+  const bannerH = Math.max(40, Math.round(bar.getBoundingClientRect().height || 44));
+  document.documentElement.style.setProperty('--live-banner-offset', `${bannerH}px`);
+
   const m = String(Math.floor(pomodoroState.remainingSec / 60)).padStart(2, '0');
   const s = String(pomodoroState.remainingSec % 60).padStart(2, '0');
 
@@ -200,12 +198,12 @@ function updateLiveTrackingBanner() {
     const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
     const cleanTxt = item ? stripModuleBracketsFromText(item.text, shortName) : '';
     const sec = item ? getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx) : 0;
-    const pomoPart = pomodoroState.running ? ` · 🍅 ${m}:${s}` : '';
-    if (statusEl) statusEl.textContent = `⏱️ Aufzeichnung läuft (${formatDurationHM(sec)})${pomoPart}`;
+    const pomoPart = pomodoroState.running ? ` · 🍅 ${m}:${s} (Zyklus #${pomodoroState.cycleCount})` : '';
+    if (statusEl) statusEl.textContent = `⏱️ Bisherige Zeit: ${formatDurationHM(sec)}${pomoPart}`;
     if (taskEl) taskEl.textContent = `${shortName}: ${cleanTxt}`;
   } else {
     const modeLabel = pomodoroState.mode === 'focus' ? '🍅 Pomodoro Fokus' : '☕ Pomodoro Pause';
-    if (statusEl) statusEl.textContent = `${modeLabel} · ${m}:${s}`;
+    if (statusEl) statusEl.textContent = `${modeLabel} · ${m}:${s} · Zyklus #${pomodoroState.cycleCount}`;
     if (taskEl) taskEl.textContent = getLinkedTaskDisplayText();
   }
 }
@@ -213,6 +211,7 @@ function updateLiveTrackingBanner() {
 function startTaskTimerTicker() {
   if (taskTimerTickerId) clearInterval(taskTimerTickerId);
   updateLiveClockDisplay();
+  updateLiveTrackingBanner();
   taskTimerTickerId = setInterval(() => {
     updateLiveClockDisplay();
     updateLiveTrackingBanner();
@@ -243,6 +242,7 @@ function commitActiveTaskTimerElapsed() {
   if (item) {
     item.elapsedSec = (Number(item.elapsedSec) || 0) + elapsed;
   }
+  pomodoroState.sessionElapsedSec += elapsed;
   activeTaskTimer.startedAt = Date.now();
   return elapsed;
 }
@@ -381,7 +381,8 @@ function getLinkedTaskDisplayText() {
   if (!item) return 'Keine Aufgabe aktiv ausgewählt';
   const wkShort = appState.weeks[wIdx].weekLabel.split('\n')[0].trim();
   const cleanTxt = stripModuleBracketsFromText(item.text, sName);
-  return `🍅 ${sName} (${wkShort}): ${cleanTxt}`;
+  const sec = getTaskElapsedSeconds(item, wIdx, sName, iIdx);
+  return `🍅 ${sName} (${wkShort}): ${cleanTxt} · ⏱️ ${formatDurationHM(sec)}`;
 }
 
 function selectTaskForPomodoroAndStart(weekIdx, shortName, itemIdx, event, openTimeTab = false) {
@@ -424,23 +425,30 @@ function selectTaskForPomodoroAndStart(weekIdx, shortName, itemIdx, event, openT
   if (pomodoroState.intervalId) clearInterval(pomodoroState.intervalId);
   pomodoroState.intervalId = setInterval(() => {
     pomodoroState.remainingSec = Math.max(0, pomodoroState.remainingSec - 1);
-    if (pomodoroState.mode === 'focus' && activeTaskTimer) {
-      const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
-      if (tItem) {
-        tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
-        markTaskStartedIfOpen(tItem);
-        activeTaskTimer.startedAt = Date.now();
+    if (pomodoroState.mode === 'focus') {
+      pomodoroState.sessionElapsedSec += 1;
+      if (activeTaskTimer) {
+        const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
+        if (tItem) {
+          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
+          markTaskStartedIfOpen(tItem);
+          activeTaskTimer.startedAt = Date.now();
+        }
       }
     }
     if (pomodoroState.remainingSec === 0) {
+      const finishedMode = pomodoroState.mode;
       pausePomodoroTimer(false);
+      if (finishedMode === 'focus') {
+        pomodoroState.cycleCount += 1;
+        setPomodoroMode('shortBreak');
+        showToast(`🍅 Fokus-Runde abgeschlossen! Jetzt Zyklus #${pomodoroState.cycleCount} · Kurze Pause.`);
+      } else {
+        setPomodoroMode('focus');
+        showToast(`☕ Pause vorbei! Bereit für Zyklus #${pomodoroState.cycleCount}.`);
+      }
       saveState();
       renderAll();
-      showToast(
-        pomodoroState.mode === 'focus'
-          ? '🍅 Pomodoro-Fokus beendet – Zeit für eine Pause!'
-          : '☕ Pause vorbei – bereit für die nächste Fokus-Runde!'
-      );
     }
     updatePomodoroUI();
     updateLiveTrackingBanner();
@@ -457,7 +465,7 @@ function selectTaskForPomodoroAndStart(weekIdx, shortName, itemIdx, event, openT
   }
   updatePomodoroUI();
   updateLiveTrackingBanner();
-  showToast(`🍅 Pomodoro & Zeiterfassung gestartet für: ${stripModuleBracketsFromText(item.text, shortName)}`);
+  showToast(`🍅 Pomodoro gestartet für: ${stripModuleBracketsFromText(item.text, shortName)}`);
 }
 
 function toggleTaskTimeTracking(weekIdx, shortName, itemIdx, event) {
@@ -562,23 +570,30 @@ function startPomodoroTimer() {
   if (pomodoroState.intervalId) clearInterval(pomodoroState.intervalId);
   pomodoroState.intervalId = setInterval(() => {
     pomodoroState.remainingSec = Math.max(0, pomodoroState.remainingSec - 1);
-    if (pomodoroState.mode === 'focus' && activeTaskTimer) {
-      const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
-      if (tItem) {
-        tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
-        markTaskStartedIfOpen(tItem);
-        activeTaskTimer.startedAt = Date.now();
+    if (pomodoroState.mode === 'focus') {
+      pomodoroState.sessionElapsedSec += 1;
+      if (activeTaskTimer) {
+        const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
+        if (tItem) {
+          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
+          markTaskStartedIfOpen(tItem);
+          activeTaskTimer.startedAt = Date.now();
+        }
       }
     }
     if (pomodoroState.remainingSec === 0) {
+      const finishedMode = pomodoroState.mode;
       pausePomodoroTimer(false);
+      if (finishedMode === 'focus') {
+        pomodoroState.cycleCount += 1;
+        setPomodoroMode('shortBreak');
+        showToast(`🍅 Fokus-Runde beendet! Jetzt Zyklus #${pomodoroState.cycleCount} · Kurze Pause.`);
+      } else {
+        setPomodoroMode('focus');
+        showToast(`☕ Pause vorbei! Bereit für Zyklus #${pomodoroState.cycleCount}.`);
+      }
       saveState();
       renderAll();
-      showToast(
-        pomodoroState.mode === 'focus'
-          ? '🍅 Pomodoro-Fokus beendet & Zeit auf Aufgabe addiert!'
-          : '☕ Pause vorbei – bereit für die nächste Fokus-Runde!'
-      );
     }
     updatePomodoroUI();
     updateLiveTrackingBanner();
@@ -618,8 +633,19 @@ function updatePomodoroUI() {
   const modeText = pomodoroState.mode === 'focus'
     ? '🎯 Fokus-Phase'
     : (pomodoroState.mode === 'shortBreak' ? '☕ Kurze Pause' : '🌿 Lange Pause');
+  const cycleText = `🔁 Zyklus #${pomodoroState.cycleCount}`;
   const btnText = (pomodoroState.running || activeTaskTimer) ? '⏸️ Pause' : '▶️ Start';
   const linkedText = getLinkedTaskDisplayText();
+
+  let currentTaskSec = 0;
+  if (pomodoroState.linkedTaskKey && appState?.weeks) {
+    const parts = pomodoroState.linkedTaskKey.split('::');
+    const wIdx = parseInt(parts[0], 10);
+    const sName = parts[1];
+    const iIdx = parseInt(parts[2], 10);
+    const tItem = appState.weeks[wIdx]?.cells?.[sName]?.[iIdx];
+    if (tItem) currentTaskSec = getTaskElapsedSeconds(tItem, wIdx, sName, iIdx);
+  }
 
   const totalSec = Math.max(1, getPresetTotalSeconds());
   const elapsedInPhase = Math.min(totalSec, Math.max(0, totalSec - pomodoroState.remainingSec));
@@ -639,21 +665,27 @@ function updatePomodoroUI() {
 
   const disp = document.getElementById('pomodoroDisplay');
   const status = document.getElementById('pomodoroStatusLabel');
+  const cycleBadge = document.getElementById('pomodoroCycleBadge');
   const btn = document.getElementById('pomodoroStartPauseBtn');
   if (disp) disp.textContent = timeFormatted;
   if (status) status.textContent = modeText;
+  if (cycleBadge) cycleBadge.textContent = cycleText;
   if (btn) btn.textContent = btnText;
 
   const stDisp = document.getElementById('studioPomoCountdown');
-  const stBig = document.getElementById('studioPomoBigDigital');
   const stStatus = document.getElementById('studioPomoModeBadge');
+  const stCycle = document.getElementById('studioPomoCycleBadge');
   const stBtn = document.getElementById('studioPomoStartPauseBtn');
   const stTaskLbl = document.getElementById('studioPomoLinkedTask');
+  const stElapsedInfo = document.getElementById('studioPomoTaskElapsedInfo');
   if (stDisp) stDisp.textContent = timeFormatted;
-  if (stBig) stBig.textContent = timeFormatted;
   if (stStatus) stStatus.textContent = modeText;
+  if (stCycle) stCycle.textContent = cycleText;
   if (stBtn) stBtn.textContent = btnText;
   if (stTaskLbl) stTaskLbl.textContent = linkedText;
+  if (stElapsedInfo) {
+    stElapsedInfo.textContent = `⏱️ Arbeitszeit an Aufgabe: ${formatDurationHM(currentTaskSec)} · Pomodoro-Gesamtzeit: ${formatDurationHM(pomodoroState.sessionElapsedSec)}`;
+  }
 
   ['pomodoroPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
     const el = document.getElementById(id);
@@ -661,9 +693,6 @@ function updatePomodoroUI() {
   });
 }
 
-/* =========================================================
-   ZEITERFASSUNGS-SEITE: WOCHENKREIS, ZU FRÜH ANGEFANGENE AUFGABEN & ANGEHÄNGTE DATEIEN
-   ========================================================= */
 function populateTimeWeekDropdown() {
   const select = document.getElementById('timeWeekSelect');
   if (!select || !appState?.weeks) return;
@@ -985,9 +1014,6 @@ function renderTimeStudioView() {
   }).join('');
 }
 
-/* =========================================================
-   1. TAB-WECHSEL & KONSTANTE TOOLBAR-HÖHE
-   ========================================================= */
 function switchTab(tabName) {
   currentTab = tabName;
   const isDocsView = (tabName === 'docs');
@@ -1058,9 +1084,6 @@ function populateDocsFilterDropdowns() {
   }
 }
 
-/* =========================================================
-   2. DREI-PUNKTE-MENÜ (⋮) FÜR AUFGABEN
-   ========================================================= */
 function closeAllTaskActionMenus() {
   document.querySelectorAll('.task-dropdown-menu.open').forEach(el => el.classList.remove('open'));
   document.querySelectorAll('.task-menu-btn.active').forEach(el => el.classList.remove('active'));
@@ -1130,9 +1153,6 @@ function buildTaskActionMenuHtml(wIdx, shortName, idx, item, prefix = 'tbl') {
   `;
 }
 
-/* =========================================================
-   3. SPEICHERSCHONENDES LAZY-RENDERING (NUR AKTIVER TAB)
-   ========================================================= */
 function renderAll() {
   if (!appState) return;
   const stats = calculateStats();
@@ -1413,9 +1433,6 @@ function renderTable(stats) {
   `;
 }
 
-/* =========================================================
-   4. DRAG & DROP IN SPALTEN & AUF AUFGABEN
-   ========================================================= */
 function handleTaskDragStart(event, weekIdx, shortName, itemIdx) {
   draggedDocId = null;
   draggedDocFolderGroup = null;
@@ -1589,9 +1606,6 @@ function moveTaskOrder(weekIdx, shortName, itemIdx, direction) {
   if (typeof scheduleAutoDriveSync === 'function') scheduleAutoDriveSync();
 }
 
-/* =========================================================
-   5. TAB 2: WOCHEN-FOKUS & RÜCKSTÄNDE
-   ========================================================= */
 function populateFocusWeekDropdown() {
   const select = document.getElementById('focusWeekSelect');
   if (!select || !appState?.weeks) return;
@@ -1748,9 +1762,6 @@ function renderFocusView() {
   }
 }
 
-/* =========================================================
-   6. AUFGABEN ABHAKEN, HINZUFÜGEN, BEARBEITEN, DAUERHAFT LÖSCHEN & WIEDERHERSTELLEN
-   ========================================================= */
 function toggleTaskDone(weekIdx, shortName, itemIdx) {
   const items = appState.weeks[weekIdx]?.cells[shortName];
   if (!items || !items[itemIdx]) return;
@@ -2100,9 +2111,6 @@ async function syncAndClean() {
   }
 }
 
-/* =========================================================
-   7. TAB 4: E-MAIL BRIEFING GENERATOR (AKTUELLER OFFENER STAND) & PDF-EXPORT
-   ========================================================= */
 function buildEmailHtmlObject() {
   const statsObj = calculateStats();
   const selEl = document.getElementById('focusWeekSelect');

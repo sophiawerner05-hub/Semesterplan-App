@@ -9,7 +9,6 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
 </head>
 <body>
-  <!-- GLOBALER LADEKREIS (SPINNER) INKL. ABBRECHEN-TASTE FÜR LAUFENDE AKTIONEN -->
   <div id="globalLoadingIndicator" class="global-loader" role="status" aria-live="polite">
     <div class="spinner-ring"></div>
     <span id="globalLoadingText">Lädt...</span>
@@ -18,14 +17,11 @@
     </button>
   </div>
 
-  <!-- SWIPE-TO-SYNC BANNER FÜR IPAD & HANDY -->
   <div id="swipeSyncIndicator" class="swipe-sync-indicator">
     <span>🔄 Loslassen zum Synchronisieren &amp; Aktualisieren...</span>
   </div>
 
-  <!-- IPHONE / IPAD / MOBILE WRAPPER -->
   <div id="iphoneDeviceWrapper" class="iphone-device-wrapper">
-    <!-- SEITEN-MENÜLEISTE (SLIDE-OUT NAVIGATION DRAWER FÜR HANDY & DESKTOP) -->
     <div class="side-drawer-backdrop" id="sideDrawerBackdrop" onclick="closeSideDrawer()"></div>
     <aside class="side-drawer" id="sideMenuDrawer" aria-label="Seitenmenü">
       <div class="side-drawer-header">
@@ -106,7 +102,6 @@
       </div>
     </aside>
 
-    <!-- TOP HEADER (STICKY MITLAUFEND) -->
     <header id="appMainHeader">
       <div class="header-inner">
         <div class="brand">
@@ -149,7 +144,6 @@
           <button class="btn btn-header" onclick="openDeletedTasksModal()" title="Gelöschte Aufgaben anzeigen &amp; wiederherstellen">♻️ Gelöschte</button>
           <button class="btn btn-header" onclick="openUploadDocModal()" title="Dokumente hochladen">📁 + Dokument</button>
 
-          <!-- EINZIGER VEREINTER GOOGLE SYNC BUTTON -->
           <div class="google-btn-group">
             <button class="btn btn-header google-main-btn" onclick="handleGooglePrimaryClick()" id="googleMainBtn" title="Einheitlicher Sync (Google Drive, Tasks, Kalender &amp; Gmail)">
               <svg class="google-svg-icon" viewBox="0 0 24 24" width="16" height="16">
@@ -178,8 +172,28 @@
       </div>
     </div>
 
+    <!-- KONSTANTE ANSICHTSAUSWAHLLEISTE (IMMER AUF GLEICHER HÖHE) -->
+    <div class="toolbar sticky-view-toolbar no-print" id="mainToolbar">
+      <div class="tabs">
+        <button class="tab-btn active" id="tabBtnTable" onclick="switchTab('table')">📊 Semesterplan</button>
+        <button class="tab-btn" id="tabBtnTime" onclick="switchTab('time')">⏱️ Zeiterfassung &amp; Pomodoro</button>
+        <button class="tab-btn" id="tabBtnFocus" onclick="switchTab('focus')">🎯 Wochen-Fokus &amp; Rückstände</button>
+        <button class="tab-btn" id="tabBtnDocs" onclick="switchTab('docs')">📁 Modul-Dokumente</button>
+        <button class="tab-btn" id="tabBtnEmail" onclick="switchTab('email')">📧 E-Mail-Briefing</button>
+      </div>
+      <div class="filter-controls" id="tableFilters">
+        <input type="text" id="searchInput" class="input-search" placeholder="🔍 Suche (z.B. Testat, ÜB 3, FEM)..." oninput="debouncedRenderAll()">
+        <select id="statusFilter" class="select-box" onchange="renderAll()">
+          <option value="all">Alle Aufgaben</option>
+          <option value="open">⬜ Nur offene</option>
+          <option value="in_progress">⏳ Nur angefangene</option>
+          <option value="done">✅ Nur erledigte</option>
+        </select>
+        <button class="btn btn-outline btn-sm" id="clearModuleFilterBtn" style="display:none;" onclick="setModuleFilter(null)">✖ Filter aufheben</button>
+      </div>
+    </div>
+
     <main class="container" id="mainExportArea">
-      <!-- STATUS & QUICK LINKS STRIP -->
       <div class="integration-strip no-print" id="topIntegrationStrip">
         <div class="status-group">
           <span class="status-pill" id="syncStatusPill">🔄 Auto-Sync: Bereit</span>
@@ -198,10 +212,10 @@
         </div>
       </div>
 
-      <!-- KOMPAKTE POMODORO-LEISTE -->
       <div class="pomodoro-bar no-print" id="pomodoroTimerBar">
         <div class="pomodoro-left">
           <span class="pomodoro-badge" id="pomodoroStatusLabel">🎯 Fokus-Phase</span>
+          <span class="pomodoro-badge" id="pomodoroCycleBadge">🔁 Zyklus #1</span>
           <span class="pomodoro-time" id="pomodoroDisplay">25:00</span>
           <select id="pomodoroPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
             <option value="25_5">25 / 5 Min. (Klassisch)</option>
@@ -219,31 +233,8 @@
         </div>
       </div>
 
-      <!-- DASHBOARD PROGRESS CARDS (INKL. AKTUELLE WOCHE KREIS & BALKEN) -->
       <div class="dashboard-grid" id="dashboardCards"></div>
 
-      <!-- KONSTANTE ANSICHTSAUSWAHLLEISTE (IN JEDER ANSICHT AUF GLEICHER HÖHE) -->
-      <div class="toolbar no-print" id="mainToolbar">
-        <div class="tabs">
-          <button class="tab-btn active" id="tabBtnTable" onclick="switchTab('table')">📊 Semesterplan</button>
-          <button class="tab-btn" id="tabBtnTime" onclick="switchTab('time')">⏱️ Zeiterfassung &amp; Pomodoro</button>
-          <button class="tab-btn" id="tabBtnFocus" onclick="switchTab('focus')">🎯 Wochen-Fokus &amp; Rückstände</button>
-          <button class="tab-btn" id="tabBtnDocs" onclick="switchTab('docs')">📁 Modul-Dokumente</button>
-          <button class="tab-btn" id="tabBtnEmail" onclick="switchTab('email')">📧 E-Mail-Briefing</button>
-        </div>
-        <div class="filter-controls" id="tableFilters">
-          <input type="text" id="searchInput" class="input-search" placeholder="🔍 Suche (z.B. Testat, ÜB 3, FEM)..." oninput="debouncedRenderAll()">
-          <select id="statusFilter" class="select-box" onchange="renderAll()">
-            <option value="all">Alle Aufgaben</option>
-            <option value="open">⬜ Nur offene</option>
-            <option value="in_progress">⏳ Nur angefangene</option>
-            <option value="done">✅ Nur erledigte</option>
-          </select>
-          <button class="btn btn-outline btn-sm" id="clearModuleFilterBtn" style="display:none;" onclick="setModuleFilter(null)">✖ Filter aufheben</button>
-        </div>
-      </div>
-
-      <!-- TAB 1: TABLE / RESPONSIVE CARDS -->
       <div id="viewTable" class="table-wrapper">
         <table id="semesterTable">
           <thead id="tableHead"></thead>
@@ -252,7 +243,6 @@
         </table>
       </div>
 
-      <!-- EIGENE SEITE: GROSSER POMODORO-FÜLLRING, DIGITALUHR (HH:MM), WOCHENKREIS (ZEIT) & AUFGABEN-VERHÄLTNISSE -->
       <div id="viewTime" class="hidden">
         <div class="focus-toolbar no-print">
           <label for="timeWeekSelect" class="focus-label">Woche auswählen:</label>
@@ -261,7 +251,7 @@
           <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllWeekTimes()">↺ Zeiten dieser Woche auf 0</button>
         </div>
 
-        <!-- GROSSER POMODORO-TIMER MIT FÜLLRING & DIGITALER HH:MM-ANZEIGE (OHNE OBERES AUFGABEN-DROPDOWN) -->
+        <!-- GROSSER POMODORO-TIMER MIT FÜLLRING (ZEIT NUR IM KREIS) + ZYKLUS, GESAMTZEIT & DIGITALUHR (HH:MM) -->
         <div class="panel pomodoro-studio-card">
           <div class="pomodoro-fill-clock-box">
             <svg id="pomodoroFillSvg" class="pomodoro-fill-svg" viewBox="0 0 160 160" aria-label="Pomodoro Fülluhr">
@@ -279,8 +269,10 @@
 
           <div class="pomodoro-studio-controls">
             <div class="pomodoro-studio-headline-row">
-              <span class="pomodoro-badge" id="studioPomoModeBadge">🎯 Fokus-Phase</span>
-              <span class="pomodoro-studio-big-time" id="studioPomoBigDigital">25:00</span>
+              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <span class="pomodoro-badge" id="studioPomoModeBadge">🎯 Fokus-Phase</span>
+                <span class="pomodoro-badge" id="studioPomoCycleBadge">🔁 Zyklus #1</span>
+              </div>
               <select id="studioPomoPresetSelect" class="select-box" onchange="setPomodoroPreset(this.value)" title="Pomodoro-Intervall wählen">
                 <option value="25_5">25 / 5 Min. (Klassisch)</option>
                 <option value="50_10">50 / 10 Min. (Deep Work)</option>
@@ -290,6 +282,7 @@
             </div>
 
             <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Wähle unten bei einer Aufgabe 🍅 Pomodoro oder ⏱️ Zeit</div>
+            <div class="pomodoro-studio-task" id="studioPomoTaskElapsedInfo">⏱️ Aufgabenzeit: 0m 0s · Session: 0m 0s</div>
 
             <div class="pomodoro-studio-main-btns">
               <button type="button" class="btn btn-primary btn-xl" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
@@ -301,7 +294,6 @@
           </div>
         </div>
 
-        <!-- LINKS: WOCHEN-KREISSTATISTIK (GEBRAUCHTE ZEIT NACH MODUL & TYP-NUANCE) — RECHTS: VERHÄLTNISSE DER AUFGABEN -->
         <div class="ratios-grid">
           <div class="panel week-ring-panel" id="timeStudioWeekRingCard"></div>
           <div class="panel">
@@ -313,7 +305,6 @@
           </div>
         </div>
 
-        <!-- AUFGABEN DER MOMENTANEN / AUSGEWÄHLTEN WOCHE (INKL. ZU FRÜH ANGEFANGENER & ANGEHÄNGTER DATEIEN) -->
         <div class="panel">
           <h2>
             <span id="timeStudioTasksHeading">📋 Aufgaben der momentanen Woche</span>
@@ -323,7 +314,6 @@
         </div>
       </div>
 
-      <!-- TAB 2: FOCUS & OVERDUE -->
       <div id="viewFocus" class="hidden">
         <div class="focus-toolbar no-print">
           <label for="focusWeekSelect" class="focus-label">Woche auswählen:</label>
@@ -346,7 +336,6 @@
         </div>
       </div>
 
-      <!-- TAB 3: KOMPAKTER MODUL-DOKUMENTENSPEICHER -->
       <div id="viewDocs" class="hidden">
         <div class="panel">
           <div class="docs-header-bar">
@@ -384,7 +373,6 @@
         </div>
       </div>
 
-      <!-- TAB 4: EMAIL BRIEFING -->
       <div id="viewEmail" class="hidden">
         <div class="panel email-panel">
           <h2 class="no-print">
@@ -406,7 +394,6 @@
       </div>
     </main>
 
-    <!-- NATIVE iOS BOTTOM TAB BAR -->
     <nav class="ios-bottom-nav no-print">
       <button class="ios-nav-item active" id="iosTabTable" onclick="switchTab('table')">
         <span class="ios-nav-icon">📊</span>
@@ -435,7 +422,7 @@
     </nav>
   </div>
 
-  <!-- MODAL 1: AUFGABE HINZUFÜGEN / BEARBEITEN -->
+  <!-- MODALS (UNVERÄNDERT BEHALTEN) -->
   <div class="modal-backdrop" id="taskModal">
     <div class="modal">
       <div class="modal-header">
@@ -493,7 +480,6 @@
     </div>
   </div>
 
-  <!-- MODAL 2: DOKUMENT-HOCHLADEFENSTER -->
   <div class="modal-backdrop" id="uploadDocModal">
     <div class="modal modal-large">
       <div class="modal-header">
@@ -560,7 +546,6 @@
     </div>
   </div>
 
-  <!-- MODAL 3: DOKUMENT-VORSCHAU -->
   <div class="modal-backdrop" id="docPreviewModal">
     <div class="modal modal-large">
       <div class="modal-header">
@@ -577,7 +562,6 @@
     </div>
   </div>
 
-  <!-- MODAL 4: GOOGLE DRIVE DIREKT-IMPORT -->
   <div class="modal-backdrop" id="googleDriveModal">
     <div class="modal modal-large">
       <div class="modal-header">
@@ -597,7 +581,6 @@
     </div>
   </div>
 
-  <!-- MODAL 5: PDF-VORSCHAU & FARBIGER PDF-EXPORT -->
   <div class="modal-backdrop" id="pdfModal">
     <div class="modal modal-large">
       <div class="modal-header">
@@ -628,7 +611,6 @@
     </div>
   </div>
 
-  <!-- MODAL 6: GOOGLE API SETUP -->
   <div class="modal-backdrop" id="googleSetupModal">
     <div class="modal">
       <div class="modal-header">
@@ -660,7 +642,6 @@
     </div>
   </div>
 
-  <!-- MODAL 7: GELÖSCHTE AUFGABEN WIEDERHERSTELLEN -->
   <div class="modal-backdrop" id="deletedTasksModal">
     <div class="modal modal-large">
       <div class="modal-header">
@@ -679,7 +660,6 @@
     </div>
   </div>
 
-  <!-- MODAL 8: ZEITERFASSUNG BEARBEITEN ODER ZURÜCKSETZEN -->
   <div class="modal-backdrop" id="editTaskTimeModal">
     <div class="modal">
       <div class="modal-header">
@@ -714,10 +694,8 @@
     </div>
   </div>
 
-  <!-- TOAST NOTIFICATION -->
   <div id="toast" class="toast"></div>
 
-  <!-- MODULARE JAVASCRIPT-UNTERPROGRAMME -->
   <script src="data.js"></script>
   <script src="state-utils.js"></script>
   <script src="ui-runtime.js"></script>
