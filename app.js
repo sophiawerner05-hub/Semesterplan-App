@@ -409,7 +409,6 @@ function getLinkedTaskDisplayText() {
   return `📌 ${sName} (${wkShort}): ${cleanTxt}`;
 }
 
-// Wählt die Aufgabe nur aus und wechselt zur Zeiterfassungsansicht (startet noch nicht)
 function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMode = 'pomodoro') {
   if (event) {
     event.stopPropagation();
@@ -433,10 +432,9 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
     renderAll();
   }
   updatePomodoroUI();
-  showToast(`Aufgabe ausgewählt – wähle oben Pomodoro oder Zeiterfassung zum Starten.`);
+  showToast('Aufgabe ausgewählt – wähle oben Pomodoro oder Zeiterfassung zum Starten.');
 }
 
-// Startet im Studio gezielt den Pomodoro-Timer für die ausgewählte Aufgabe
 function startSelectedTaskPomodoro() {
   if (!pomodoroState.linkedTaskKey) {
     showToast('Bitte zuerst unten bei einer Aufgabe auswählen.');
@@ -496,7 +494,6 @@ function startSelectedTaskPomodoro() {
   showToast(`🍅 Pomodoro für „${stripModuleBracketsFromText(item.text, sName)}“ gestartet.`);
 }
 
-// Startet im Studio nur die Zeiterfassung (Stoppuhr) für die ausgewählte Aufgabe
 function startSelectedTaskStopwatch() {
   if (!pomodoroState.linkedTaskKey) {
     showToast('Bitte zuerst unten bei einer Aufgabe auswählen.');
@@ -927,7 +924,7 @@ function renderTimeStudioView() {
           const attachedDocs = typeof getDocsForTask === 'function'
             ? getDocsForTask(e.weekIdx, e.shortName, e.cleanText)
             : [];
-          const docsHtml = attachedDocs.length > 0
+          const docsHtml = (attachedDocs.length > 0 && typeof buildSingleDocChipHtml === 'function')
             ? `<div class="task-docs-row">${attachedDocs.map((doc, dIdx) => buildSingleDocChipHtml(doc, `tm_${e.weekIdx}_${e.shortName}_${e.itemIdx}_${dIdx}`)).join('')}</div>`
             : '';
 
@@ -1231,11 +1228,14 @@ function renderTable(stats) {
   const thead = document.getElementById('tableHead');
   const tbody = document.getElementById('tableBody');
   const tfoot = document.getElementById('tableFoot');
-  if (!thead || !tbody || !tfoot) return;
+  if (!thead || !tbody || !tfoot || !appState || !Array.isArray(appState.weeks)) return;
+
   updateStickyOffsets();
+
   const visibleModules = activeModuleFilter
     ? appState.modules.filter(m => m.shortName === activeModuleFilter)
     : appState.modules;
+
   thead.innerHTML = `
     <tr>
       <th>Semesterwoche</th>
@@ -1248,130 +1248,159 @@ function renderTable(stats) {
             ondragover="handleCellDragOver(event)"
             ondragleave="handleCellDragLeave(event)"
             ondrop="handleGeneralCellDrop(event, '${escapeAttr(m.shortName)}')">
-          ${renderGeneralModuleDocsCellHtml(m.shortName)}
+          ${typeof renderGeneralModuleDocsCellHtml === 'function' ? renderGeneralModuleDocsCellHtml(m.shortName) : ''}
         </td>
       `).join('')}
     </tr>
   `;
+
   const searchVal = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
   const statusFilter = document.getElementById('statusFilter')?.value || 'all';
   const currentWeekIdx = findWeekIndexByDate(new Date());
   ensureMobileCurrentWeekBanner(currentWeekIdx);
+
   let rowsHtml = '';
+
   appState.weeks.forEach((week, wIdx) => {
-    const isCurrentWeek = (wIdx === currentWeekIdx);
-    const rowClass = `${wIdx % 2 === 0 ? 'even-row' : 'odd-row'} ${isCurrentWeek ? 'current-week-row' : ''}`;
-    let rowHasMatch = !searchVal && statusFilter === 'all';
-    let cellsHtml = '';
-    const mondayIso = getWeekMondayDateString(wIdx);
-    const mondayDE = formatIsoDateDE(mondayIso);
-    visibleModules.forEach(mod => {
-      const allItems = week.cells[mod.shortName] || [];
-      const filteredItems = allItems
-        .map((item, idx) => ({ item, idx }))
-        .filter(({ item }) => {
-          if (statusFilter === 'open' && (item.done || item.inProgress)) return false;
-          if (statusFilter === 'in_progress' && (!item.inProgress || item.done)) return false;
-          if (statusFilter === 'done' && !item.done) return false;
-          if (searchVal && !item.text.toLowerCase().includes(searchVal)) return false;
-          return true;
-        });
-      if (filteredItems.length > 0) rowHasMatch = true;
-      const allDone = allItems.length > 0 && allItems.every(i => i.done);
-      const cellClass = allItems.length === 0 ? 'empty-cell' : (allDone ? 'completed-cell' : '');
-      const dropAttrs = `ondragover="handleCellDragOver(event)" ondragleave="handleCellDragLeave(event)" ondrop="handleCellDrop(event, ${wIdx}, '${escapeAttr(mod.shortName)}')"`;
-      const shownDocIds = new Set();
-      if (filteredItems.length === 0) {
-        const remainingDocs = getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds);
-        const remainingDocsHtml = renderUnassignedWeekDocsHtml(remainingDocs);
+    if (!week || !week.cells) return;
+    try {
+      const isCurrentWeek = (wIdx === currentWeekIdx);
+      const rowClass = `${wIdx % 2 === 0 ? 'even-row' : 'odd-row'} ${isCurrentWeek ? 'current-week-row' : ''}`;
+      let rowHasMatch = !searchVal && statusFilter === 'all';
+      let cellsHtml = '';
+      const mondayIso = getWeekMondayDateString(wIdx);
+      const mondayDE = formatIsoDateDE(mondayIso);
+
+      visibleModules.forEach(mod => {
+        const allItems = Array.isArray(week.cells[mod.shortName]) ? week.cells[mod.shortName] : [];
+        const filteredItems = allItems
+          .map((item, idx) => ({ item, idx }))
+          .filter(({ item }) => {
+            if (!item || typeof item.text !== 'string') return false;
+            if (statusFilter === 'open' && (item.done || item.inProgress)) return false;
+            if (statusFilter === 'in_progress' && (!item.inProgress || item.done)) return false;
+            if (statusFilter === 'done' && !item.done) return false;
+            if (searchVal && !item.text.toLowerCase().includes(searchVal)) return false;
+            return true;
+          });
+
+        if (filteredItems.length > 0) rowHasMatch = true;
+
+        const allDone = allItems.length > 0 && allItems.every(i => i.done);
+        const cellClass = allItems.length === 0 ? 'empty-cell' : (allDone ? 'completed-cell' : '');
+        const dropAttrs = `ondragover="handleCellDragOver(event)" ondragleave="handleCellDragLeave(event)" ondrop="handleCellDrop(event, ${wIdx}, '${escapeAttr(mod.shortName)}')"`;
+        const shownDocIds = new Set();
+
+        const remainingDocs = typeof getRemainingWeekDocs === 'function'
+          ? getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds)
+          : [];
+        const remainingDocsHtml = typeof renderUnassignedWeekDocsHtml === 'function'
+          ? renderUnassignedWeekDocsHtml(remainingDocs)
+          : '';
         if (remainingDocs.length > 0) rowHasMatch = true;
-        cellsHtml += `
-          <td class="${cellClass}" data-module="${escapeAttr(mod.shortName)}" ${dropAttrs}>
-            <span class="empty-dash">–</span>
-            ${remainingDocsHtml}
-            <button class="add-task-btn" onclick="openTaskModal(${wIdx}, '${escapeAttr(mod.shortName)}')">+ Aufgabe</button>
-          </td>
-        `;
-      } else {
-        const listHtml = filteredItems.map(({ item, idx }) => {
-          const cleanItemText = stripModuleBracketsFromText(item.text, mod.shortName);
-          const isTestat = /testat\s*\d+/i.test(cleanItemText);
-          const badgeHtml = isTestat ? `<span class="testat-tag">TESTAT</span>` : '';
-          const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
-          const elapsedSec = getTaskElapsedSeconds(item, wIdx, mod.shortName, idx);
-          const isRunningThis = activeTaskTimer &&
-            activeTaskTimer.weekIdx === wIdx &&
-            activeTaskTimer.shortName === mod.shortName &&
-            activeTaskTimer.itemIdx === idx;
-          const timeBadgeHtml = elapsedSec > 0
-            ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>`
-            : '';
-          const statusClass = `${item.done ? 'done' : (item.inProgress ? 'in-progress' : '')} ${isRunningThis ? 'timer-running' : ''}`;
-          const taskDocs = getDocsForTask(wIdx, mod.shortName, cleanItemText);
-          taskDocs.forEach(d => shownDocIds.add(d.id));
-          const folderKey = `tbl_${wIdx}_${mod.shortName.replace(/\s+/g, '')}_${idx}`;
-          const docsChipsHtml = renderTaskDocChipsHtml(taskDocs, folderKey);
-          const actionMenuHtml = buildTaskActionMenuHtml(wIdx, mod.shortName, idx, item, 'tbl');
-          return `
-            <li class="task-item ${statusClass}"
-                draggable="true"
-                ondragstart="handleTaskDragStart(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})"
-                ondragend="handleTaskDragEnd(event)"
-                ondragover="handleTaskDragOverItem(event)"
-                ondragleave="handleTaskDragLeaveItem(event)"
-                ondrop="handleTaskDropOnItem(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-              <div class="task-main-row">
-                <span class="drag-handle" title="Ziehen zum Verschieben (nimmt angehängte Dateien automatisch mit!)">⠿</span>
-                <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                <span class="task-text" onclick="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                  ${escapeHtml(cleanItemText)} ${inProgBadge} ${badgeHtml} ${timeBadgeHtml}
-                </span>
-                <button type="button"
-                        class="task-timer-btn ${isRunningThis ? 'active' : ''}"
-                        title="Pomodoro für Aufgabe auswählen"
-                        onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
-                  🍅
-                </button>
-                <button type="button"
-                        class="task-timer-btn"
-                        title="Zeiterfassung für Aufgabe auswählen"
-                        onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, 'stopwatch')">
-                  ⏱️
-                </button>
-                ${actionMenuHtml}
-              </div>
-              ${docsChipsHtml}
-            </li>
+
+        if (filteredItems.length === 0) {
+          cellsHtml += `
+            <td class="${cellClass}" data-module="${escapeAttr(mod.shortName)}" ${dropAttrs}>
+              <span class="empty-dash">–</span>
+              ${remainingDocsHtml}
+              <button class="add-task-btn" onclick="openTaskModal(${wIdx}, '${escapeAttr(mod.shortName)}')">+ Aufgabe</button>
+            </td>
           `;
-        }).join('');
-        const remainingDocs = getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds);
-        const remainingDocsHtml = renderUnassignedWeekDocsHtml(remainingDocs);
-        cellsHtml += `
-          <td class="${cellClass}" data-module="${escapeAttr(mod.shortName)}" ${dropAttrs}>
-            <ul class="task-list">${listHtml}</ul>
-            ${remainingDocsHtml}
-            <button class="add-task-btn" onclick="openTaskModal(${wIdx}, '${escapeAttr(mod.shortName)}')">+ Aufgabe</button>
-          </td>
+        } else {
+          const listHtml = filteredItems.map(({ item, idx }) => {
+            const cleanItemText = stripModuleBracketsFromText(item.text, mod.shortName);
+            const isTestat = /testat\s*\d+/i.test(cleanItemText);
+            const badgeHtml = isTestat ? `<span class="testat-tag">TESTAT</span>` : '';
+            const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
+            const elapsedSec = getTaskElapsedSeconds(item, wIdx, mod.shortName, idx);
+            const isRunningThis = activeTaskTimer &&
+              activeTaskTimer.weekIdx === wIdx &&
+              activeTaskTimer.shortName === mod.shortName &&
+              activeTaskTimer.itemIdx === idx;
+            const timeBadgeHtml = elapsedSec > 0
+              ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>`
+              : '';
+            const statusClass = `${item.done ? 'done' : (item.inProgress ? 'in-progress' : '')} ${isRunningThis ? 'timer-running' : ''}`;
+
+            const taskDocs = typeof getDocsForTask === 'function'
+              ? getDocsForTask(wIdx, mod.shortName, cleanItemText)
+              : [];
+            taskDocs.forEach(d => {
+              if (d && d.id) shownDocIds.add(d.id);
+            });
+
+            const folderKey = `tbl_${wIdx}_${mod.shortName.replace(/\s+/g, '')}_${idx}`;
+            const docsChipsHtml = typeof renderTaskDocChipsHtml === 'function'
+              ? renderTaskDocChipsHtml(taskDocs, folderKey)
+              : '';
+            const actionMenuHtml = buildTaskActionMenuHtml(wIdx, mod.shortName, idx, item, 'tbl');
+
+            return `
+              <li class="task-item ${statusClass}"
+                  draggable="true"
+                  ondragstart="handleTaskDragStart(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})"
+                  ondragend="handleTaskDragEnd(event)"
+                  ondragover="handleTaskDragOverItem(event)"
+                  ondragleave="handleTaskDragLeaveItem(event)"
+                  ondrop="handleTaskDropOnItem(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+                <div class="task-main-row">
+                  <span class="drag-handle" title="Ziehen zum Verschieben (nimmt angehängte Dateien automatisch mit!)">⠿</span>
+                  <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+                  <span class="task-text" onclick="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+                    ${escapeHtml(cleanItemText)} ${inProgBadge} ${badgeHtml} ${timeBadgeHtml}
+                  </span>
+                  <button type="button"
+                          class="task-timer-btn ${isRunningThis ? 'active' : ''}"
+                          title="Pomodoro für Aufgabe auswählen"
+                          onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+                    🍅
+                  </button>
+                  <button type="button"
+                          class="task-timer-btn"
+                          title="Zeiterfassung für Aufgabe auswählen"
+                          onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'stopwatch')">
+                    ⏱️
+                  </button>
+                  ${actionMenuHtml}
+                </div>
+                ${docsChipsHtml}
+              </li>
+            `;
+          }).join('');
+
+          cellsHtml += `
+            <td class="${cellClass}" data-module="${escapeAttr(mod.shortName)}" ${dropAttrs}>
+              <ul class="task-list">${listHtml}</ul>
+              ${remainingDocsHtml}
+              <button class="add-task-btn" onclick="openTaskModal(${wIdx}, '${escapeAttr(mod.shortName)}')">+ Aufgabe</button>
+            </td>
+          `;
+        }
+      });
+
+      if (rowHasMatch) {
+        const currentBadge = isCurrentWeek ? `<span class="week-badge-current">📍 Aktuelle Woche</span>` : '';
+        rowsHtml += `
+          <tr class="${rowClass}">
+            <td class="week-col">
+              <div>
+                <span>${escapeHtml(week.weekLabel || '')}</span>
+                <span class="week-mon-hint">Mo: ${mondayDE}</span>
+              </div>
+              ${currentBadge}
+            </td>
+            ${cellsHtml}
+          </tr>
         `;
       }
-    });
-    if (rowHasMatch) {
-      const currentBadge = isCurrentWeek ? `<span class="week-badge-current">📍 Aktuelle Woche</span>` : '';
-      rowsHtml += `
-        <tr class="${rowClass}">
-          <td class="week-col">
-            <div>
-              <span>${escapeHtml(week.weekLabel)}</span>
-              <span class="week-mon-hint">Mo: ${mondayDE}</span>
-            </div>
-            ${currentBadge}
-          </td>
-          ${cellsHtml}
-        </tr>
-      `;
+    } catch (weekErr) {
+      console.warn(`Fehler beim Rendern von Woche ${wIdx}:`, weekErr);
     }
   });
+
   tbody.innerHTML = rowsHtml || `<tr><td colspan="${visibleModules.length + 1}" style="text-align:center; padding: 24px;">Keine passenden Aufgaben für diesen Filter gefunden.</td></tr>`;
+
   tfoot.innerHTML = `
     <tr class="summary-quote-row">
       <td>📊 Lernfortschritt (%)</td>
