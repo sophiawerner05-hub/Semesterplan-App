@@ -1,7 +1,7 @@
 /* =========================================================
    UNTERPROGRAMM 2: STATE-VERWALTUNG, LÖSCH-GEDÄCHTNIS (TOMBSTONES),
-   WIEDERHERSTELLEN, ZEITERFASSUNG, RAM-SCHONENDE INDEXEDDB & STATISTIKEN
-   (state-utils.js)
+   WIEDERHERSTELLEN, WOCHEN-ÜBERNAHME, ZEITERFASSUNG,
+   RAM-SCHONENDE INDEXEDDB & STATISTIKEN (state-utils.js)
    ========================================================= */
 var STORAGE_KEY = 'semesterplan_app_state_v3';
 var THEME_KEY = 'semesterplan_theme';
@@ -50,17 +50,6 @@ function formatDurationHM(seconds) {
     return `${hrs}h ${String(remMins).padStart(2, '0')}m`;
   }
   return `${mins}m ${String(remSec).padStart(2, '0')}s`;
-}
-
-function formatDurationClock(seconds) {
-  const sec = Math.max(0, Math.floor(Number(seconds) || 0));
-  const hrs = Math.floor(sec / 3600);
-  const mins = Math.floor((sec % 3600) / 60);
-  const remSec = sec % 60;
-  if (hrs > 0) {
-    return `${hrs}:${String(mins).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`;
-  }
-  return `${String(mins).padStart(2, '0')}:${String(remSec).padStart(2, '0')}`;
 }
 
 /* =========================================================
@@ -279,7 +268,72 @@ function purgeTombstonedTasksFromState(stateObj) {
 }
 
 /* =========================================================
-   3. STATE LADEN, SPEICHERN & STILLES HINTERGRUND-BACKUP
+   3. NICHT GESCHAFFTE AUFGABEN AUS VORWOCHE AN ANFANG DER NEUEN WOCHE
+   ========================================================= */
+function rollOverUnfinishedTasksToCurrentWeek(targetWeekIdx = null) {
+  if (!appState || !Array.isArray(appState.weeks) || !Array.isArray(appState.modules)) return false;
+  ensureStateCollections(appState);
+
+  const resolvedIdx = (targetWeekIdx !== null && !isNaN(targetWeekIdx))
+    ? targetWeekIdx
+    : findWeekIndexByDate(new Date());
+
+  if (resolvedIdx <= 0 || resolvedIdx >= appState.weeks.length) return false;
+
+  const prevWeek = appState.weeks[resolvedIdx - 1];
+  const currWeek = appState.weeks[resolvedIdx];
+  if (!prevWeek || !currWeek) return false;
+
+  let movedAny = false;
+  const newDue = getWeekMondayDateString(resolvedIdx);
+
+  for (const mod of appState.modules) {
+    const sName = mod.shortName;
+    if (!prevWeek.cells[sName]) prevWeek.cells[sName] = [];
+    if (!currWeek.cells[sName]) currWeek.cells[sName] = [];
+
+    const prevItems = prevWeek.cells[sName];
+    const currItems = currWeek.cells[sName];
+
+    const unfinished = [];
+    const remainingPrev = [];
+
+    for (const item of prevItems) {
+      if (!item.done && !isTaskTombstoned(sName, prevWeek.id, item.text)) {
+        unfinished.push(item);
+      } else {
+        remainingPrev.push(item);
+      }
+    }
+
+    if (unfinished.length > 0) {
+      prevWeek.cells[sName] = remainingPrev;
+
+      // In umgekehrter Reihenfolge vorne einfügen, damit ursprüngliche Reihenfolge oben erhalten bleibt
+      for (let i = unfinished.length - 1; i >= 0; i--) {
+        const uItem = unfinished[i];
+        const normU = normalizeTaskTextForMatch(uItem.text, sName);
+        const alreadyInCurr = currItems.some(ci => normalizeTaskTextForMatch(ci.text, sName) === normU);
+        if (!alreadyInCurr) {
+          currItems.unshift({
+            ...uItem,
+            dueDate: newDue,
+            rolledOverFromWeekId: prevWeek.id
+          });
+          movedAny = true;
+        }
+      }
+    }
+  }
+
+  if (movedAny) {
+    saveState();
+  }
+  return movedAny;
+}
+
+/* =========================================================
+   4. STATE LADEN, SPEICHERN & STILLES HINTERGRUND-BACKUP
    ========================================================= */
 function ensureStateCollections(stateObj) {
   if (!stateObj) return;
@@ -342,6 +396,7 @@ function loadState() {
           }
         }
         purgeTombstonedTasksFromState(appState);
+        rollOverUnfinishedTasksToCurrentWeek();
         return;
       }
     }
@@ -353,6 +408,7 @@ function loadState() {
     appState = restored;
     ensureStateCollections(appState);
     purgeTombstonedTasksFromState(appState);
+    rollOverUnfinishedTasksToCurrentWeek();
     return;
   }
   if (typeof INITIAL_DATA === 'undefined') {
@@ -369,6 +425,7 @@ function loadState() {
   }
   appState = JSON.parse(JSON.stringify(INITIAL_DATA));
   ensureStateCollections(appState);
+  rollOverUnfinishedTasksToCurrentWeek();
   saveState();
 }
 
@@ -385,7 +442,7 @@ function saveState() {
 }
 
 /* =========================================================
-   4. SPEICHERSCHONENDE INDEXED-DB (METADATEN GETRENNT VON BLOBS)
+   5. SPEICHERSCHONENDE INDEXED-DB (METADATEN GETRENNT VON BLOBS)
    ========================================================= */
 function openDocsDB() {
   if (docsDbPromise) return docsDbPromise;
@@ -652,7 +709,7 @@ async function deleteDocRecordFromDB(docId, recordTombstone = true) {
 }
 
 /* =========================================================
-   5. DATUM-HELFER & STATISTIK-BERECHNUNG (INKL. AKTUELLE WOCHE)
+   6. DATUM-HELFER & STATISTIK-BERECHNUNG (INKL. AKTUELLE WOCHE)
    ========================================================= */
 function parseWeekDates(weekLabel) {
   if (!weekLabel) return null;

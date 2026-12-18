@@ -166,6 +166,18 @@
       </div>
     </header>
 
+    <!-- MITLAUFENDER LIVE-ZEITERFASSUNGS-BANNER (IN JEDER ANSICHT OBEN SICHTBAR) -->
+    <div id="liveTrackingStickyBar" class="live-tracking-sticky-bar no-print" role="region" aria-label="Laufende Zeiterfassung">
+      <div class="live-tracking-inner">
+        <span id="liveTrackingStatusText">⏱️ Zeiterfassung aktiv</span>
+        <span id="liveTrackingTaskName" class="live-tracking-task"></span>
+        <div class="live-tracking-actions">
+          <button type="button" class="btn btn-header btn-sm" onclick="pausePomodoroTimer(true)">⏸️ Pause / Stopp</button>
+          <button type="button" class="btn btn-header btn-sm" onclick="switchTab('time')">⏱️ Zur Zeiterfassung</button>
+        </div>
+      </div>
+    </div>
+
     <main class="container" id="mainExportArea">
       <!-- STATUS & QUICK LINKS STRIP -->
       <div class="integration-strip no-print" id="topIntegrationStrip">
@@ -197,9 +209,6 @@
             <option value="15_3">15 / 3 Min. (Kurz-Sprint)</option>
             <option value="45_15">45 / 15 Min. (Intensiv)</option>
           </select>
-          <select id="pomodoroTaskSelect" class="select-box" onchange="onPomodoroTaskSelectChange(this.value)" title="Aufgabe für Zeiterfassung verknüpfen">
-            <option value="">– Keine Aufgabe verknüpft –</option>
-          </select>
         </div>
         <div class="pomodoro-controls">
           <button type="button" class="btn btn-primary btn-sm" id="pomodoroStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
@@ -213,8 +222,8 @@
       <!-- DASHBOARD PROGRESS CARDS (INKL. AKTUELLE WOCHE KREIS & BALKEN) -->
       <div class="dashboard-grid" id="dashboardCards"></div>
 
-      <!-- TOOLBAR & TABS -->
-      <div class="toolbar no-print">
+      <!-- EINHEITLICHER ANSICHTSAUSWAHLBALKEN (IN JEDER ANSICHT AUF GLEICHER HÖHE) -->
+      <div class="toolbar no-print" id="mainToolbar">
         <div class="tabs">
           <button class="tab-btn active" id="tabBtnTable" onclick="switchTab('table')">📊 Semesterplan</button>
           <button class="tab-btn" id="tabBtnTime" onclick="switchTab('time')">⏱️ Zeiterfassung &amp; Pomodoro</button>
@@ -252,7 +261,7 @@
           <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllWeekTimes()">↺ Zeiten dieser Woche auf 0</button>
         </div>
 
-        <!-- GROSSER POMODORO-TIMER MIT FÜLLRING & DIGITALER HH:MM-ANZEIGE -->
+        <!-- GROSSER POMODORO-TIMER MIT FÜLLRING & DIGITALER HH:MM-ANZEIGE (OHNE OBERES AUFGABEN-DROPDOWN) -->
         <div class="panel pomodoro-studio-card">
           <div class="pomodoro-fill-clock-box">
             <svg id="pomodoroFillSvg" class="pomodoro-fill-svg" viewBox="0 0 160 160" aria-label="Pomodoro Fülluhr">
@@ -280,11 +289,7 @@
               </select>
             </div>
 
-            <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Keine Aufgabe ausgewählt</div>
-
-            <select id="studioPomoTaskSelect" class="select-box" onchange="onPomodoroTaskSelectChange(this.value)" title="Aufgabe auswählen">
-              <option value="">– Aufgabe für Pomodoro &amp; Zeiterfassung wählen –</option>
-            </select>
+            <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Wähle unten bei einer Aufgabe 🍅 Pomodoro oder ⏱️ Zeit</div>
 
             <div class="pomodoro-studio-main-btns">
               <button type="button" class="btn btn-primary btn-xl" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
@@ -308,7 +313,7 @@
           </div>
         </div>
 
-        <!-- AUFGABEN DER MOMENTANEN / AUSGEWÄHLTEN WOCHE MIT EINZELNEM POMODORO, BEARBEITEN & ZURÜCKSETZEN -->
+        <!-- AUFGABEN DER MOMENTANEN / AUSGEWÄHLTEN WOCHE (INKL. ZU FRÜH ANGEFANGENER & ANGEHÄNGTER DATEIEN) -->
         <div class="panel">
           <h2>
             <span id="timeStudioTasksHeading">📋 Aufgaben der momentanen Woche</span>
