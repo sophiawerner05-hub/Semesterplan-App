@@ -6,8 +6,9 @@
 var draggedTaskInfo = null;
 var searchDebounceTimer = null;
 
-var activeTaskTimer = null; // { weekIdx, shortName, itemIdx, startedAt, initialElapsedSec }
+var activeTaskTimer = null; // { weekIdx, shortName, itemIdx, startedAt }
 var taskTimerTickerId = null;
+var trackingMode = 'none'; // 'none' | 'pomodoro' | 'stopwatch'
 
 const POMODORO_PRESETS = {
   '25_5':  { label: '25 / 5 Min. (Klassisch)',   focusMin: 25, shortMin: 5,  longMin: 15 },
@@ -23,8 +24,7 @@ var pomodoroState = {
   running: false,
   intervalId: null,
   linkedTaskKey: '',
-  cycleCount: 1,
-  sessionElapsedSec: 0
+  cycleCount: 1
 };
 
 var devicePreviewMode = 'desktop'; // 'desktop' | 'iphone' | 'ipad'
@@ -51,6 +51,7 @@ async function initApp() {
 
     updatePomodoroUI();
     updateLiveClockDisplay();
+    updateStickyOffsets();
     updateLiveTrackingBanner();
     startTaskTimerTicker();
 
@@ -60,6 +61,11 @@ async function initApp() {
       await refreshDocsCache();
       renderAll();
     }
+
+    window.addEventListener('resize', () => {
+      updateStickyOffsets();
+      updateLiveTrackingBanner();
+    });
 
     document.addEventListener('click', (e) => {
       const themeContainer = document.getElementById('themeDropdownContainer');
@@ -88,6 +94,20 @@ function debouncedRenderAll() {
   }, 160);
 }
 
+function updateStickyOffsets() {
+  if (typeof updateStickyHeaderOffset === 'function') {
+    updateStickyHeaderOffset();
+  }
+  const toolbarEl = document.getElementById('mainToolbar');
+  if (toolbarEl) {
+    const h = Math.max(46, Math.round(toolbarEl.getBoundingClientRect().height || 56));
+    document.documentElement.style.setProperty('--toolbar-offset', `${h}px`);
+  }
+}
+
+/* =========================================================
+   GERÄTE-VARIANTE (DESKTOP / IPHONE / IPAD)
+   ========================================================= */
 function setDevicePreviewMode(mode, showFeedback = true) {
   const valid = ['desktop', 'iphone', 'ipad'].includes(mode) ? mode : 'desktop';
   devicePreviewMode = valid;
@@ -104,7 +124,7 @@ function setDevicePreviewMode(mode, showFeedback = true) {
   if (sel) sel.value = valid;
 
   if (typeof updateIphoneBtnState === 'function') updateIphoneBtnState();
-  if (typeof updateStickyHeaderOffset === 'function') updateStickyHeaderOffset();
+  updateStickyOffsets();
   updateLiveTrackingBanner();
 
   if (showFeedback) {
@@ -123,6 +143,9 @@ function cycleDevicePreviewMode() {
   setDevicePreviewMode(next, true);
 }
 
+/* =========================================================
+   MODULFARBEN (JE FARBSCHEMA) & AUFGABENTYP-NUANCEN
+   ========================================================= */
 function getModuleBaseColor(modIndex) {
   const varName = `--mod-${(modIndex % 5) + 1}`;
   const val = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
@@ -162,6 +185,9 @@ function getNuancedTaskColor(baseHex, typeKey) {
   return adjustHexColor(baseHex, 42);
 }
 
+/* =========================================================
+   DIGITALE HH:MM-UHR, LIVE-BANNER, ZEITERFASSUNG & POMODORO-FÜLLUHR
+   ========================================================= */
 function updateLiveClockDisplay() {
   const now = new Date();
   const hrs = String(now.getHours()).padStart(2, '0');
@@ -171,9 +197,7 @@ function updateLiveClockDisplay() {
 }
 
 function updateLiveTrackingBanner() {
-  if (typeof updateStickyHeaderOffset === 'function') {
-    updateStickyHeaderOffset();
-  }
+  updateStickyOffsets();
   const bar = document.getElementById('liveTrackingStickyBar');
   const statusEl = document.getElementById('liveTrackingStatusText');
   const taskEl = document.getElementById('liveTrackingTaskName');
@@ -183,12 +207,14 @@ function updateLiveTrackingBanner() {
   if (!isRunning) {
     bar.classList.remove('active');
     document.documentElement.style.setProperty('--live-banner-offset', '0px');
+    updateStickyOffsets();
     return;
   }
 
   bar.classList.add('active');
   const bannerH = Math.max(40, Math.round(bar.getBoundingClientRect().height || 44));
   document.documentElement.style.setProperty('--live-banner-offset', `${bannerH}px`);
+  updateStickyOffsets();
 
   const m = String(Math.floor(pomodoroState.remainingSec / 60)).padStart(2, '0');
   const s = String(pomodoroState.remainingSec % 60).padStart(2, '0');
@@ -199,7 +225,7 @@ function updateLiveTrackingBanner() {
     const cleanTxt = item ? stripModuleBracketsFromText(item.text, shortName) : '';
     const sec = item ? getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx) : 0;
     const pomoPart = pomodoroState.running ? ` · 🍅 ${m}:${s} (Zyklus #${pomodoroState.cycleCount})` : '';
-    if (statusEl) statusEl.textContent = `⏱️ Bisherige Zeit: ${formatDurationHM(sec)}${pomoPart}`;
+    if (statusEl) statusEl.textContent = `⏱️ Arbeitszeit: ${formatDurationHM(sec)}${pomoPart}`;
     if (taskEl) taskEl.textContent = `${shortName}: ${cleanTxt}`;
   } else {
     const modeLabel = pomodoroState.mode === 'focus' ? '🍅 Pomodoro Fokus' : '☕ Pomodoro Pause';
@@ -242,7 +268,6 @@ function commitActiveTaskTimerElapsed() {
   if (item) {
     item.elapsedSec = (Number(item.elapsedSec) || 0) + elapsed;
   }
-  pomodoroState.sessionElapsedSec += elapsed;
   activeTaskTimer.startedAt = Date.now();
   return elapsed;
 }
@@ -371,21 +396,21 @@ function resetAllWeekTimes() {
 
 function getLinkedTaskDisplayText() {
   if (!pomodoroState.linkedTaskKey || !appState?.weeks) {
-    return 'Keine Aufgabe aktiv ausgewählt';
+    return 'Keine Aufgabe ausgewählt – wähle unten eine Aufgabe aus';
   }
   const parts = pomodoroState.linkedTaskKey.split('::');
   const wIdx = parseInt(parts[0], 10);
   const sName = parts[1];
   const iIdx = parseInt(parts[2], 10);
   const item = appState.weeks[wIdx]?.cells?.[sName]?.[iIdx];
-  if (!item) return 'Keine Aufgabe aktiv ausgewählt';
+  if (!item) return 'Keine Aufgabe ausgewählt – wähle unten eine Aufgabe aus';
   const wkShort = appState.weeks[wIdx].weekLabel.split('\n')[0].trim();
   const cleanTxt = stripModuleBracketsFromText(item.text, sName);
-  const sec = getTaskElapsedSeconds(item, wIdx, sName, iIdx);
-  return `🍅 ${sName} (${wkShort}): ${cleanTxt} · ⏱️ ${formatDurationHM(sec)}`;
+  return `📌 ${sName} (${wkShort}): ${cleanTxt}`;
 }
 
-function selectTaskForPomodoroAndStart(weekIdx, shortName, itemIdx, event, openTimeTab = false) {
+// Wählt die Aufgabe nur aus und wechselt zur Zeiterfassungsansicht (startet noch nicht)
+function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMode = 'pomodoro') {
   if (event) {
     event.stopPropagation();
     event.preventDefault();
@@ -393,47 +418,57 @@ function selectTaskForPomodoroAndStart(weekIdx, shortName, itemIdx, event, openT
   const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
   if (!item) return;
 
-  const isAlreadyRunningForThisTask =
-    pomodoroState.running &&
-    pomodoroState.mode === 'focus' &&
-    activeTaskTimer &&
-    activeTaskTimer.weekIdx === weekIdx &&
-    activeTaskTimer.shortName === shortName &&
-    activeTaskTimer.itemIdx === itemIdx;
+  pomodoroState.linkedTaskKey = `${weekIdx}::${shortName}::${itemIdx}`;
+  if (preferredMode === 'pomodoro' && pomodoroState.mode !== 'focus' && !pomodoroState.running) {
+    pomodoroState.mode = 'focus';
+    pomodoroState.remainingSec = getPresetTotalSeconds();
+  }
 
-  if (isAlreadyRunningForThisTask) {
-    pausePomodoroTimer(true);
+  const tSel = document.getElementById('timeWeekSelect');
+  if (tSel) tSel.value = String(weekIdx);
+
+  if (currentTab !== 'time') {
+    switchTab('time');
+  } else {
+    renderAll();
+  }
+  updatePomodoroUI();
+  showToast(`Aufgabe ausgewählt – wähle oben Pomodoro oder Zeiterfassung zum Starten.`);
+}
+
+// Startet im Studio gezielt den Pomodoro-Timer für die ausgewählte Aufgabe
+function startSelectedTaskPomodoro() {
+  if (!pomodoroState.linkedTaskKey) {
+    showToast('Bitte zuerst unten bei einer Aufgabe auswählen.');
     return;
   }
+  const parts = pomodoroState.linkedTaskKey.split('::');
+  const wIdx = parseInt(parts[0], 10);
+  const sName = parts[1];
+  const iIdx = parseInt(parts[2], 10);
+  const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
+  if (!item) return;
 
-  if (activeTaskTimer) {
-    commitActiveTaskTimerElapsed();
-  }
-
+  if (activeTaskTimer) commitActiveTaskTimerElapsed();
   markTaskStartedIfOpen(item);
-  pomodoroState.linkedTaskKey = `${weekIdx}::${shortName}::${itemIdx}`;
 
-  if (pomodoroState.mode !== 'focus' || pomodoroState.remainingSec <= 0) {
-    pomodoroState.mode = 'focus';
-    const preset = POMODORO_PRESETS[pomodoroState.presetKey] || POMODORO_PRESETS['25_5'];
-    pomodoroState.remainingSec = preset.focusMin * 60;
+  trackingMode = 'pomodoro';
+  pomodoroState.mode = 'focus';
+  if (pomodoroState.remainingSec <= 0) {
+    pomodoroState.remainingSec = getPresetTotalSeconds();
   }
-
-  activeTaskTimer = { weekIdx, shortName, itemIdx, startedAt: Date.now() };
   pomodoroState.running = true;
+  activeTaskTimer = { weekIdx: wIdx, shortName: sName, itemIdx: iIdx, startedAt: Date.now() };
 
   if (pomodoroState.intervalId) clearInterval(pomodoroState.intervalId);
   pomodoroState.intervalId = setInterval(() => {
     pomodoroState.remainingSec = Math.max(0, pomodoroState.remainingSec - 1);
-    if (pomodoroState.mode === 'focus') {
-      pomodoroState.sessionElapsedSec += 1;
-      if (activeTaskTimer) {
-        const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
-        if (tItem) {
-          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
-          markTaskStartedIfOpen(tItem);
-          activeTaskTimer.startedAt = Date.now();
-        }
+    if (pomodoroState.mode === 'focus' && activeTaskTimer) {
+      const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
+      if (tItem) {
+        tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
+        markTaskStartedIfOpen(tItem);
+        activeTaskTimer.startedAt = Date.now();
       }
     }
     if (pomodoroState.remainingSec === 0) {
@@ -442,10 +477,10 @@ function selectTaskForPomodoroAndStart(weekIdx, shortName, itemIdx, event, openT
       if (finishedMode === 'focus') {
         pomodoroState.cycleCount += 1;
         setPomodoroMode('shortBreak');
-        showToast(`🍅 Fokus-Runde abgeschlossen! Jetzt Zyklus #${pomodoroState.cycleCount} · Kurze Pause.`);
+        showToast(`Fokus-Runde fertig · Jetzt Zyklus #${pomodoroState.cycleCount} (Kurze Pause).`);
       } else {
         setPomodoroMode('focus');
-        showToast(`☕ Pause vorbei! Bereit für Zyklus #${pomodoroState.cycleCount}.`);
+        showToast(`Pause vorbei · Bereit für Zyklus #${pomodoroState.cycleCount}.`);
       }
       saveState();
       renderAll();
@@ -455,62 +490,40 @@ function selectTaskForPomodoroAndStart(weekIdx, shortName, itemIdx, event, openT
   }, 1000);
 
   saveState();
-
-  if (openTimeTab && currentTab !== 'time') {
-    const tSel = document.getElementById('timeWeekSelect');
-    if (tSel) tSel.value = String(weekIdx);
-    switchTab('time');
-  } else {
-    renderAll();
-  }
+  renderAll();
   updatePomodoroUI();
   updateLiveTrackingBanner();
-  showToast(`🍅 Pomodoro gestartet für: ${stripModuleBracketsFromText(item.text, shortName)}`);
+  showToast(`🍅 Pomodoro für „${stripModuleBracketsFromText(item.text, sName)}“ gestartet.`);
 }
 
-function toggleTaskTimeTracking(weekIdx, shortName, itemIdx, event) {
-  if (event) {
-    event.stopPropagation();
-    event.preventDefault();
-  }
-  const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
-  if (!item) return;
-
-  if (
-    activeTaskTimer &&
-    activeTaskTimer.weekIdx === weekIdx &&
-    activeTaskTimer.shortName === shortName &&
-    activeTaskTimer.itemIdx === itemIdx
-  ) {
-    const added = commitActiveTaskTimerElapsed();
-    activeTaskTimer = null;
-    if (pomodoroState.running) {
-      pomodoroState.running = false;
-      if (pomodoroState.intervalId) {
-        clearInterval(pomodoroState.intervalId);
-        pomodoroState.intervalId = null;
-      }
-    }
-    saveState();
-    renderAll();
-    updatePomodoroUI();
-    updateLiveTrackingBanner();
-    showToast(`⏱️ Zeiterfassung gestoppt (+${formatDurationHM(added)}).`);
+// Startet im Studio nur die Zeiterfassung (Stoppuhr) für die ausgewählte Aufgabe
+function startSelectedTaskStopwatch() {
+  if (!pomodoroState.linkedTaskKey) {
+    showToast('Bitte zuerst unten bei einer Aufgabe auswählen.');
     return;
   }
+  const parts = pomodoroState.linkedTaskKey.split('::');
+  const wIdx = parseInt(parts[0], 10);
+  const sName = parts[1];
+  const iIdx = parseInt(parts[2], 10);
+  const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
+  if (!item) return;
 
-  if (activeTaskTimer) {
-    commitActiveTaskTimerElapsed();
+  if (activeTaskTimer) commitActiveTaskTimerElapsed();
+  if (pomodoroState.intervalId) {
+    clearInterval(pomodoroState.intervalId);
+    pomodoroState.intervalId = null;
   }
+  pomodoroState.running = false;
+  trackingMode = 'stopwatch';
 
   markTaskStartedIfOpen(item);
-  activeTaskTimer = { weekIdx, shortName, itemIdx, startedAt: Date.now() };
-  pomodoroState.linkedTaskKey = `${weekIdx}::${shortName}::${itemIdx}`;
+  activeTaskTimer = { weekIdx: wIdx, shortName: sName, itemIdx: iIdx, startedAt: Date.now() };
   saveState();
   renderAll();
   updatePomodoroUI();
   updateLiveTrackingBanner();
-  showToast(`▶️ Zeiterfassung gestartet (als „Angefangen“ markiert).`);
+  showToast(`⏱️ Zeiterfassung für „${stripModuleBracketsFromText(item.text, sName)}“ gestartet.`);
 }
 
 function getPresetTotalSeconds() {
@@ -545,62 +558,11 @@ function setPomodoroMode(mode) {
 function togglePomodoroStartPause() {
   if (pomodoroState.running || activeTaskTimer) {
     pausePomodoroTimer(true);
+  } else if (trackingMode === 'stopwatch') {
+    startSelectedTaskStopwatch();
   } else {
-    startPomodoroTimer();
+    startSelectedTaskPomodoro();
   }
-}
-
-function startPomodoroTimer() {
-  if (pomodoroState.running) return;
-  pomodoroState.running = true;
-
-  if (pomodoroState.mode === 'focus' && pomodoroState.linkedTaskKey && !activeTaskTimer) {
-    const parts = pomodoroState.linkedTaskKey.split('::');
-    const wIdx = parseInt(parts[0], 10);
-    const sName = parts[1];
-    const iIdx = parseInt(parts[2], 10);
-    const tItem = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
-    if (tItem) {
-      markTaskStartedIfOpen(tItem);
-      activeTaskTimer = { weekIdx: wIdx, shortName: sName, itemIdx: iIdx, startedAt: Date.now() };
-      saveState();
-    }
-  }
-
-  if (pomodoroState.intervalId) clearInterval(pomodoroState.intervalId);
-  pomodoroState.intervalId = setInterval(() => {
-    pomodoroState.remainingSec = Math.max(0, pomodoroState.remainingSec - 1);
-    if (pomodoroState.mode === 'focus') {
-      pomodoroState.sessionElapsedSec += 1;
-      if (activeTaskTimer) {
-        const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
-        if (tItem) {
-          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
-          markTaskStartedIfOpen(tItem);
-          activeTaskTimer.startedAt = Date.now();
-        }
-      }
-    }
-    if (pomodoroState.remainingSec === 0) {
-      const finishedMode = pomodoroState.mode;
-      pausePomodoroTimer(false);
-      if (finishedMode === 'focus') {
-        pomodoroState.cycleCount += 1;
-        setPomodoroMode('shortBreak');
-        showToast(`🍅 Fokus-Runde beendet! Jetzt Zyklus #${pomodoroState.cycleCount} · Kurze Pause.`);
-      } else {
-        setPomodoroMode('focus');
-        showToast(`☕ Pause vorbei! Bereit für Zyklus #${pomodoroState.cycleCount}.`);
-      }
-      saveState();
-      renderAll();
-    }
-    updatePomodoroUI();
-    updateLiveTrackingBanner();
-  }, 1000);
-
-  updatePomodoroUI();
-  updateLiveTrackingBanner();
 }
 
 function pausePomodoroTimer(showMsg = true) {
@@ -615,9 +577,10 @@ function pausePomodoroTimer(showMsg = true) {
     saveState();
     renderAll();
     if (showMsg && added > 0) {
-      showToast(`⏸️ Gestoppt (+${formatDurationHM(added)} zur Aufgabe addiert).`);
+      showToast(`⏸️ Gestoppt (+${formatDurationHM(added)} auf die Aufgabe addiert).`);
     }
   }
+  trackingMode = 'none';
   updatePomodoroUI();
   updateLiveTrackingBanner();
 }
@@ -634,7 +597,7 @@ function updatePomodoroUI() {
     ? '🎯 Fokus-Phase'
     : (pomodoroState.mode === 'shortBreak' ? '☕ Kurze Pause' : '🌿 Lange Pause');
   const cycleText = `🔁 Zyklus #${pomodoroState.cycleCount}`;
-  const btnText = (pomodoroState.running || activeTaskTimer) ? '⏸️ Pause' : '▶️ Start';
+  const isActiveAny = Boolean(pomodoroState.running || activeTaskTimer);
   const linkedText = getLinkedTaskDisplayText();
 
   let currentTaskSec = 0;
@@ -666,25 +629,27 @@ function updatePomodoroUI() {
   const disp = document.getElementById('pomodoroDisplay');
   const status = document.getElementById('pomodoroStatusLabel');
   const cycleBadge = document.getElementById('pomodoroCycleBadge');
-  const btn = document.getElementById('pomodoroStartPauseBtn');
+  const topBtn = document.getElementById('pomodoroStartPauseBtn');
   if (disp) disp.textContent = timeFormatted;
   if (status) status.textContent = modeText;
   if (cycleBadge) cycleBadge.textContent = cycleText;
-  if (btn) btn.textContent = btnText;
+  if (topBtn) topBtn.textContent = isActiveAny ? '⏸️ Pause' : '▶️ Start';
 
   const stDisp = document.getElementById('studioPomoCountdown');
   const stStatus = document.getElementById('studioPomoModeBadge');
   const stCycle = document.getElementById('studioPomoCycleBadge');
-  const stBtn = document.getElementById('studioPomoStartPauseBtn');
   const stTaskLbl = document.getElementById('studioPomoLinkedTask');
   const stElapsedInfo = document.getElementById('studioPomoTaskElapsedInfo');
+
   if (stDisp) stDisp.textContent = timeFormatted;
   if (stStatus) stStatus.textContent = modeText;
   if (stCycle) stCycle.textContent = cycleText;
-  if (stBtn) stBtn.textContent = btnText;
   if (stTaskLbl) stTaskLbl.textContent = linkedText;
   if (stElapsedInfo) {
-    stElapsedInfo.textContent = `⏱️ Arbeitszeit an Aufgabe: ${formatDurationHM(currentTaskSec)} · Pomodoro-Gesamtzeit: ${formatDurationHM(pomodoroState.sessionElapsedSec)}`;
+    const modeInfo = trackingMode === 'stopwatch'
+      ? 'Modus: Nur Zeiterfassung'
+      : (trackingMode === 'pomodoro' ? `Modus: Pomodoro · Zyklus #${pomodoroState.cycleCount}` : 'Modus: Bereit zum Starten');
+    stElapsedInfo.innerHTML = `<span>⏱️ Arbeitszeit an Aufgabe: ${formatDurationHM(currentTaskSec)}</span><span>${escapeHtml(modeInfo)}</span>`;
   }
 
   ['pomodoroPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
@@ -890,9 +855,7 @@ function renderTimeStudioView() {
         <text x="90" y="85" text-anchor="middle" class="week-donut-center-pct">${totalWeekSec > 0 ? '100%' : '0%'}</text>
         <text x="90" y="104" text-anchor="middle" class="week-donut-center-sub">${formatDurationHM(totalWeekSec)}</text>
       </svg>
-      <div style="font-size:0.76rem; color:var(--text-muted);">
-        Inkl. bereits angefangener Aufgaben · Segmente nach Zeit
-      </div>
+      <div class="week-donut-total-label">⏱️ Gesamte Wochenzeit: ${formatDurationHM(totalWeekSec)}</div>
       <div class="week-type-nuance-legend">${legendHtml}</div>
     `;
   }
@@ -951,6 +914,8 @@ function renderTimeStudioView() {
     const itemsHtml = m.entries.length === 0
       ? `<p style="color:var(--text-muted); font-size:0.8rem;">Keine Aufgaben in diesem Fach.</p>`
       : `<ul class="task-list">${m.entries.map(e => {
+          const taskKey = `${e.weekIdx}::${e.shortName}::${e.itemIdx}`;
+          const isSelected = pomodoroState.linkedTaskKey === taskKey;
           const isRunningThis = activeTaskTimer &&
             activeTaskTimer.weekIdx === e.weekIdx &&
             activeTaskTimer.shortName === e.shortName &&
@@ -958,7 +923,7 @@ function renderTimeStudioView() {
           const inProgBadge = (!e.item.done && e.item.inProgress)
             ? `<span class="inprogress-tag">⏳ Angefangen${e.isEarlyStarted ? ` (${escapeHtml(e.sourceWeekShort)})` : ''}</span>`
             : '';
-          const statusClass = `${e.item.done ? 'done' : (e.item.inProgress ? 'in-progress' : '')} ${isRunningThis ? 'timer-running' : ''}`;
+          const statusClass = `${e.item.done ? 'done' : (e.item.inProgress ? 'in-progress' : '')} ${(isRunningThis || isSelected) ? 'timer-running' : ''}`;
           const attachedDocs = typeof getDocsForTask === 'function'
             ? getDocsForTask(e.weekIdx, e.shortName, e.cleanText)
             : [];
@@ -978,14 +943,14 @@ function renderTimeStudioView() {
               ${docsHtml}
               <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">
                 <button type="button"
-                        class="btn ${isRunningThis ? 'btn-primary' : 'btn-outline'} btn-sm"
-                        onclick="selectTaskForPomodoroAndStart(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, false)">
-                  ${isRunningThis ? '⏸️ Pomodoro' : '🍅 Pomodoro'}
+                        class="btn ${isSelected ? 'btn-primary' : 'btn-outline'} btn-sm"
+                        onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
+                  🍅 Pomodoro wählen
                 </button>
                 <button type="button"
                         class="btn btn-outline btn-sm"
-                        onclick="toggleTaskTimeTracking(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event)">
-                  ⏱️ Zeit
+                        onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'stopwatch')">
+                  ⏱️ Zeit wählen
                 </button>
                 <button type="button"
                         class="btn btn-outline btn-sm"
@@ -1047,6 +1012,7 @@ function switchTab(tabName) {
     document.getElementById(`drawerTab${cap}`)?.classList.toggle('active', tabName === t);
   });
 
+  updateStickyOffsets();
   renderAll();
   if (isDocsView || isTimeView) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1115,16 +1081,16 @@ function buildTaskActionMenuHtml(wIdx, shortName, idx, item, prefix = 'tbl') {
     activeTaskTimer.weekIdx === wIdx &&
     activeTaskTimer.shortName === shortName &&
     activeTaskTimer.itemIdx === idx;
-  const timerLabel = isTrackingThis ? '⏹️ Zeiterfassung stoppen' : '⏱️ Zeiterfassung starten';
+  const timerLabel = isTrackingThis ? '⏹️ Aufzeichnung stoppen' : '⏱️ Zeiterfassung auswählen';
 
   return `
     <div class="task-menu-wrapper">
       <button type="button" class="task-menu-btn" title="Optionen" onclick="toggleTaskActionMenu(event, '${escapeAttr(menuId)}')">⋮</button>
       <div class="task-dropdown-menu" id="${escapeAttr(menuId)}" onclick="event.stopPropagation()">
-        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); selectTaskForPomodoroAndStart(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, false)">
-          <span>🍅</span> <span>Im Pomodoro-Timer starten</span>
+        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, 'pomodoro')">
+          <span>🍅</span> <span>Pomodoro für Aufgabe wählen</span>
         </button>
-        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); toggleTaskTimeTracking(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event)">
+        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); ${isTrackingThis ? `pausePomodoroTimer(true)` : `prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, 'stopwatch')`}">
           <span>${timerLabel}</span>
         </button>
         <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); openEditTaskTimeModal(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event)">
@@ -1266,9 +1232,7 @@ function renderTable(stats) {
   const tbody = document.getElementById('tableBody');
   const tfoot = document.getElementById('tableFoot');
   if (!thead || !tbody || !tfoot) return;
-  if (typeof updateStickyHeaderOffset === 'function') {
-    updateStickyHeaderOffset();
-  }
+  updateStickyOffsets();
   const visibleModules = activeModuleFilter
     ? appState.modules.filter(m => m.shortName === activeModuleFilter)
     : appState.modules;
@@ -1364,14 +1328,14 @@ function renderTable(stats) {
                 </span>
                 <button type="button"
                         class="task-timer-btn ${isRunningThis ? 'active' : ''}"
-                        title="Pomodoro-Timer für diese Aufgabe starten"
-                        onclick="selectTaskForPomodoroAndStart(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, false)">
-                  ${isRunningThis ? '⏸️' : '🍅'}
+                        title="Pomodoro für Aufgabe auswählen"
+                        onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+                  🍅
                 </button>
                 <button type="button"
                         class="task-timer-btn"
-                        title="Zeiterfassung für diese Aufgabe starten/stoppen"
-                        onclick="toggleTaskTimeTracking(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event)">
+                        title="Zeiterfassung für Aufgabe auswählen"
+                        onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, 'stopwatch')">
                   ⏱️
                 </button>
                 ${actionMenuHtml}
@@ -1684,9 +1648,9 @@ function renderFocusView() {
             </span>
             <button type="button"
                     class="task-timer-btn ${isRunningThis ? 'active' : ''}"
-                    title="Pomodoro-Timer für diese Aufgabe starten"
-                    onclick="selectTaskForPomodoroAndStart(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, false)">
-              ${isRunningThis ? '⏸️' : '🍅'}
+                    title="Pomodoro für Aufgabe auswählen"
+                    onclick="prepareTaskInTimeStudio(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+              🍅
             </button>
             ${actionMenuHtml}
           </div>
@@ -1739,8 +1703,8 @@ function renderFocusView() {
                 </span>
                 <button type="button"
                         class="task-timer-btn"
-                        title="Pomodoro-Timer für diese Aufgabe starten"
-                        onclick="selectTaskForPomodoroAndStart(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, false)">
+                        title="Pomodoro für Aufgabe auswählen"
+                        onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
                   🍅
                 </button>
               </div>

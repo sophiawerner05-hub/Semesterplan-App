@@ -160,7 +160,7 @@
       </div>
     </header>
 
-    <!-- MITLAUFENDER LIVE-ZEITERFASSUNGS-BANNER (IN JEDER ANSICHT OBEN SICHTBAR) -->
+    <!-- MITLAUFENDER LIVE-ZEITERFASSUNGS-BANNER -->
     <div id="liveTrackingStickyBar" class="live-tracking-sticky-bar no-print" role="region" aria-label="Laufende Zeiterfassung">
       <div class="live-tracking-inner">
         <span id="liveTrackingStatusText">⏱️ Zeiterfassung aktiv</span>
@@ -172,7 +172,7 @@
       </div>
     </div>
 
-    <!-- KONSTANTE ANSICHTSAUSWAHLLEISTE (IMMER AUF GLEICHER HÖHE) -->
+    <!-- KONSTANTE ANSICHTSAUSWAHLLEISTE -->
     <div class="toolbar sticky-view-toolbar no-print" id="mainToolbar">
       <div class="tabs">
         <button class="tab-btn active" id="tabBtnTable" onclick="switchTab('table')">📊 Semesterplan</button>
@@ -251,7 +251,7 @@
           <button type="button" class="btn btn-danger-outline btn-sm" onclick="resetAllWeekTimes()">↺ Zeiten dieser Woche auf 0</button>
         </div>
 
-        <!-- GROSSER POMODORO-TIMER MIT FÜLLRING (ZEIT NUR IM KREIS) + ZYKLUS, GESAMTZEIT & DIGITALUHR (HH:MM) -->
+        <!-- POMODORO-STUDIO: ZEIT NUR IM SICH FÜLLENDEN KREIS + ZYKLUS, AUFGABENZEIT & AUSWAHL ZWISCHEN POMODORO & ZEITERFASSUNG -->
         <div class="panel pomodoro-studio-card">
           <div class="pomodoro-fill-clock-box">
             <svg id="pomodoroFillSvg" class="pomodoro-fill-svg" viewBox="0 0 160 160" aria-label="Pomodoro Fülluhr">
@@ -281,15 +281,24 @@
               </select>
             </div>
 
-            <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Wähle unten bei einer Aufgabe 🍅 Pomodoro oder ⏱️ Zeit</div>
-            <div class="pomodoro-studio-task" id="studioPomoTaskElapsedInfo">⏱️ Aufgabenzeit: 0m 0s · Session: 0m 0s</div>
+            <div class="pomodoro-studio-task" id="studioPomoLinkedTask">Keine Aufgabe ausgewählt – wähle unten eine Aufgabe aus</div>
+
+            <div class="studio-task-metric-box" id="studioPomoTaskElapsedInfo">
+              <span>⏱️ Arbeitszeit an Aufgabe: 0m 0s</span>
+              <span id="studioTrackingModeHint">Modus: Bereit</span>
+            </div>
 
             <div class="pomodoro-studio-main-btns">
-              <button type="button" class="btn btn-primary btn-xl" style="flex:1;" id="studioPomoStartPauseBtn" onclick="togglePomodoroStartPause()">▶️ Start</button>
+              <button type="button" class="btn btn-primary btn-xl" style="flex:1;" id="studioStartPomodoroBtn" onclick="startSelectedTaskPomodoro()">🍅 Pomodoro starten</button>
+              <button type="button" class="btn btn-outline btn-xl" style="flex:1;" id="studioStartStopwatchBtn" onclick="startSelectedTaskStopwatch()">⏱️ Nur Zeiterfassung</button>
+              <button type="button" class="btn btn-outline btn-xl" id="studioPomoPauseBtn" onclick="pausePomodoroTimer(true)">⏸️ Pause</button>
               <button type="button" class="btn btn-outline btn-xl" onclick="resetPomodoroTimer()">↺ Reset</button>
-              <button type="button" class="btn btn-outline" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
-              <button type="button" class="btn btn-outline" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
-              <button type="button" class="btn btn-outline" onclick="setPomodoroMode('longBreak')">🌿 Lang</button>
+            </div>
+
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('focus')">🎯 Fokus</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('shortBreak')">☕ Pause</button>
+              <button type="button" class="btn btn-outline btn-sm" onclick="setPomodoroMode('longBreak')">🌿 Lang</button>
             </div>
           </div>
         </div>
@@ -422,7 +431,6 @@
     </nav>
   </div>
 
-  <!-- MODALS (UNVERÄNDERT BEHALTEN) -->
   <div class="modal-backdrop" id="taskModal">
     <div class="modal">
       <div class="modal-header">

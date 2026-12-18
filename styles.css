@@ -25,6 +25,8 @@
   --shadow: 0 4px 16px rgba(142, 58, 73, 0.08);
   --radius: 12px;
   --sticky-header-offset: 66px;
+  --live-banner-offset: 0px;
+  --toolbar-offset: 56px;
 
   --mod-1: #C66A7A;
   --mod-2: #8E3A49;
@@ -441,7 +443,7 @@ body {
   height: 44px;
 }
 
-/* MITLAUFENDER LIVE-ZEITERFASSUNGS-BANNER (POPPT BEIM STARTEN AUF & LÄUFT BEIM SCROLLEN MIT) */
+/* MITLAUFENDER LIVE-ZEITERFASSUNGS-BANNER */
 .live-tracking-sticky-bar {
   position: sticky;
   top: var(--sticky-header-offset, 66px);
@@ -464,14 +466,14 @@ body {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 0.84rem;
+  font-size: 0.88rem;
   font-weight: 700;
 }
 .live-tracking-task {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 55vw;
+  max-width: 50vw;
 }
 .live-tracking-actions {
   display: flex;
@@ -867,12 +869,86 @@ header {
 }
 
 /* =========================================================
-   6. CONTAINER, STATUS STRIP, GROSSER POMODORO-RING, DIGITALUHR & WOCHENKREIS
+   6. KONSTANTE ANSICHTSAUSWAHLLEISTE (TOOLBAR & TABS)
+   ========================================================= */
+.sticky-view-toolbar {
+  position: sticky;
+  top: calc(var(--sticky-header-offset, 66px) + var(--live-banner-offset, 0px));
+  z-index: 185;
+  background: var(--bg-page);
+  padding: 6px 18px;
+  margin: 0 auto 14px auto;
+  max-width: 1440px;
+  min-height: 54px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--primary-border);
+}
+.tabs {
+  display: flex;
+  align-items: center;
+  background: var(--card-bg);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--primary-border);
+  gap: 4px;
+  flex-wrap: wrap;
+  min-height: 42px;
+}
+.tab-btn {
+  border: none;
+  background: transparent;
+  padding: 8px 14px;
+  border-radius: 7px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tab-btn.active {
+  background: var(--primary);
+  color: #FFFFFF;
+}
+.filter-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  min-height: 42px;
+}
+.filter-controls.hidden-keep-height {
+  display: flex !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+.input-search,
+.select-box {
+  padding: 8px 12px;
+  border: 1px solid var(--primary-border);
+  border-radius: 8px;
+  font-size: 0.84rem;
+  background: var(--card-bg);
+  color: var(--text-main);
+  max-width: 100%;
+  min-height: 36px;
+}
+
+/* =========================================================
+   7. CONTAINER, STATUS STRIP, GROSSER POMODORO-RING, DIGITALUHR & WOCHENKREIS
    ========================================================= */
 .container {
   max-width: 1440px;
   width: 100%;
-  margin: 16px auto 20px auto;
+  margin: 14px auto 20px auto;
   padding: 0 18px;
 }
 .integration-strip {
@@ -915,7 +991,6 @@ header {
   flex-wrap: wrap;
 }
 
-/* KOMPAKTE POMODORO-LEISTE */
 .pomodoro-bar {
   background: var(--card-bg);
   border: 1px solid var(--primary-border);
@@ -958,7 +1033,6 @@ header {
   flex-wrap: wrap;
 }
 
-/* DEUTLICH VERGRÖSSERTES POMODORO-STUDIO + DIGITALUHR (HH:MM) */
 .pomodoro-studio-card {
   display: flex;
   align-items: center;
@@ -1029,7 +1103,7 @@ header {
   min-width: 280px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 .pomodoro-studio-headline-row {
   display: flex;
@@ -1038,15 +1112,8 @@ header {
   gap: 10px;
   flex-wrap: wrap;
 }
-.pomodoro-studio-big-time {
-  font-variant-numeric: tabular-nums;
-  font-size: 2.75rem;
-  font-weight: 900;
-  color: var(--primary-dark);
-  line-height: 1;
-}
 .pomodoro-studio-task {
-  font-size: 0.95rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--primary-dark);
   background: var(--primary-light);
@@ -1054,18 +1121,31 @@ header {
   border-radius: 10px;
   padding: 10px 14px;
 }
+.studio-task-metric-box {
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 .pomodoro-studio-main-btns {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
 }
 .pomodoro-studio-main-btns .btn-xl {
-  padding: 12px 20px;
-  font-size: 1rem;
+  padding: 12px 18px;
+  font-size: 0.96rem;
   font-weight: 700;
 }
 
-/* WOCHEN-KREISSTATISTIK (LINKS) & AUFGABEN-VERHÄLTNISSE (RECHTS) */
 .ratios-grid {
   display: grid;
   grid-template-columns: 1fr 1.25fr;
@@ -1087,8 +1167,8 @@ header {
   gap: 12px;
 }
 .week-donut-svg {
-  width: 192px;
-  height: 192px;
+  width: 196px;
+  height: 196px;
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.08));
 }
 .week-donut-center-pct {
@@ -1101,13 +1181,18 @@ header {
   font-weight: 700;
   fill: var(--text-muted);
 }
+.week-donut-total-label {
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--primary-dark);
+}
 .week-type-nuance-legend {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   text-align: left;
-  font-size: 0.75rem;
+  font-size: 0.76rem;
 }
 .week-type-nuance-item {
   display: flex;
@@ -1120,11 +1205,6 @@ header {
   padding: 6px 9px;
   font-weight: 600;
 }
-.ratio-legend-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .ratio-legend-row {
   display: flex;
   flex-direction: column;
@@ -1135,7 +1215,7 @@ header {
   justify-content: space-between;
   align-items: center;
   gap: 8px;
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 600;
 }
 .ratio-swatch {
@@ -1163,7 +1243,6 @@ header {
   gap: 14px;
 }
 
-/* AKTUELLE WOCHE FORTSCHRITTSKREIS + BALKEN IM DASHBOARD */
 .current-week-progress-card {
   grid-column: 1 / -1;
   background: var(--card-bg);
@@ -1324,85 +1403,13 @@ header {
 }
 
 /* =========================================================
-   7. KONSTANTE ANSICHTSAUSWAHLLEISTE (TOOLBAR & TABS)
-   ========================================================= */
-   .sticky-view-toolbar {
-     position: sticky;
-     top: calc(var(--sticky-header-offset, 66px) + var(--live-banner-offset, 0px));
-     z-index: 180;
-     background: var(--bg-page);
-     padding: 6px 0;
-     margin-bottom: 16px;
-     min-height: 54px;
-     display: flex;
-     flex-wrap: wrap;
-     justify-content: space-between;
-     align-items: center;
-     gap: 12px;
-   }
-.tabs {
-  display: flex;
-  align-items: center;
-  background: var(--card-bg);
-  padding: 4px;
-  border-radius: 10px;
-  border: 1px solid var(--primary-border);
-  gap: 4px;
-  flex-wrap: wrap;
-  min-height: 42px;
-}
-.tab-btn {
-  border: none;
-  background: transparent;
-  padding: 8px 14px;
-  border-radius: 7px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition: all 0.15s;
-  min-height: 34px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.tab-btn.active {
-  background: var(--primary);
-  color: #FFFFFF;
-}
-.filter-controls {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  max-width: 100%;
-  min-height: 42px;
-}
-.filter-controls.hidden-keep-height {
-  display: flex !important;
-  visibility: hidden;
-  pointer-events: none;
-}
-.input-search,
-.select-box {
-  padding: 8px 12px;
-  border: 1px solid var(--primary-border);
-  border-radius: 8px;
-  font-size: 0.84rem;
-  background: var(--card-bg);
-  color: var(--text-main);
-  max-width: 100%;
-  min-height: 36px;
-}
-
-/* =========================================================
-   8. TABELLE MIT MITLAUFENDEN MODULNAMEN & STICKY HANDY-LEISTE
+   8. TABELLE MIT MITLAUFENDEN MODULNAMEN UNTERHALB DER TOOLBAR
    ========================================================= */
 .mobile-current-week-banner {
   display: none;
   position: sticky;
-  top: calc(var(--sticky-header-offset, 56px));
-  z-index: 185;
+  top: calc(var(--sticky-header-offset, 56px) + var(--live-banner-offset, 0px));
+  z-index: 182;
   background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
   color: #FFFFFF;
   padding: 9px 13px;
@@ -1441,7 +1448,7 @@ thead tr:first-child th {
   border-right: 1px solid rgba(255, 255, 255, 0.2);
   border-bottom: 2px solid var(--primary-dark);
   position: sticky;
-  top: var(--sticky-header-offset, 66px);
+  top: calc(var(--sticky-header-offset, 66px) + var(--live-banner-offset, 0px) + var(--toolbar-offset, 56px));
   z-index: 140;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.14);
 }
@@ -1636,18 +1643,17 @@ td.completed-cell {
 }
 .task-time-badge {
   display: inline-block;
-  font-size: 0.67rem;
+  font-size: 0.7rem;
   font-weight: 700;
   color: var(--primary-dark);
   background: var(--primary-light);
   border: 1px solid var(--primary-border);
   border-radius: 4px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   margin-left: 4px;
   vertical-align: middle;
 }
 
-/* Drei-Punkte-Menü (⋮ / ⋯) für Aufgaben & Dokumente */
 .task-menu-wrapper,
 .doc-menu-wrapper {
   position: relative;
@@ -1777,7 +1783,6 @@ td.menu-open-cell {
   border: 1px solid var(--inprogress-border);
 }
 
-/* Dokument-Chips */
 .task-docs-row {
   display: flex;
   flex-wrap: wrap;
@@ -2553,18 +2558,20 @@ body.iphone-view-mode.ipad-device-mode header {
 }
 body.iphone-view-mode .mobile-current-week-banner {
   position: sticky;
-  top: 56px;
-  z-index: 185;
+  top: calc(var(--sticky-header-offset, 56px) + var(--live-banner-offset, 0px));
+  z-index: 182;
 }
 body.iphone-view-mode .brand-subtitle,
 body.iphone-view-mode .brand-icon,
-body.iphone-view-mode .tabs,
 body.iphone-view-mode .action-bar,
 body.iphone-view-mode .integration-strip {
   display: none !important;
 }
 body.iphone-view-mode .brand h1 {
   font-size: 1.05rem;
+}
+body.iphone-view-mode .sticky-view-toolbar {
+  padding: 6px 10px;
 }
 body.iphone-view-mode .container {
   padding: 0 10px;
@@ -2833,18 +2840,20 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
   }
   .mobile-current-week-banner {
     position: sticky;
-    top: var(--sticky-header-offset, 56px);
-    z-index: 185;
+    top: calc(var(--sticky-header-offset, 56px) + var(--live-banner-offset, 0px));
+    z-index: 182;
   }
   .brand-icon,
   .brand-subtitle,
   .action-bar,
-  .tabs,
   .integration-strip {
     display: none !important;
   }
   .brand h1 {
     font-size: 1.05rem;
+  }
+  .sticky-view-toolbar {
+    padding: 6px 10px;
   }
   .container {
     padding: 0 10px;
