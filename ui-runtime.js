@@ -1,7 +1,7 @@
 /* =========================================================
    UNTERPROGRAMM 3: LAUFZEIT, MITLAUFENDE TABELLEN-KOPFZEILE,
-   AUTO-SCROLL BEIM DRAG & DROP, HANDY-MODI, SWIPE-SYNC,
-   DEDUPLIZIERUNG, GELÖSCHT-SPEICHER & AUTO-STOPP (ui-runtime.js)
+   AUTO-SCROLL BEIM DRAG & DROP, HANDY-MODI, SWIPE-SYNC &
+   GELÖSCHT-SPEICHER (ui-runtime.js)
    ========================================================= */
 var MOBILE_LAYOUT_KEY = 'semesterplan_mobile_layout_style';
 var AUTO_BACKUP_DB_KEY = 'semesterplan_auto_offline_backup_v1';
@@ -12,7 +12,7 @@ var actionCancelledFlag = false;
 var toastTimer = null;
 
 /* =========================================================
-   1. LADEKREIS & SOFORTIGES ABBRECHEN LAUFENDER AKTIONEN
+1. LADEKREIS & SOFORTIGES ABBRECHEN LAUFENDER AKTIONEN
    ========================================================= */
 function startCancelableOperation(message = 'Lädt...') {
   actionCancelledFlag = false;
@@ -74,7 +74,7 @@ function cancelCurrentRunningAction() {
 }
 
 /* =========================================================
-   2. DYNAMISCHE HÖHENBERECHNUNG FÜR MITLAUFENDE MODULNAMEN
+2. DYNAMISCHE HÖHENBERECHNUNG FÜR MITLAUFENDE MODULNAMEN
    ========================================================= */
 function updateStickyHeaderOffset() {
   const headerEl = document.getElementById('appMainHeader') || document.querySelector('header');
@@ -85,7 +85,7 @@ function updateStickyHeaderOffset() {
 }
 
 /* =========================================================
-   3. AUTOMATISCHES RUNTER- & HOCHSCROLLEN BEIM DRAG & DROP
+3. AUTOMATISCHES RUNTER- & HOCHSCROLLEN BEIM DRAG & DROP
    ========================================================= */
 var dragScrollVelocity = 0;
 var dragScrollRafId = null;
@@ -138,7 +138,7 @@ function initDragAutoScroll() {
 }
 
 /* =========================================================
-   4. HANDY-MODUS (KOMPAKT VS. LISTE) & QUERFORMAT
+4. HANDY-MODUS (KOMPAKT VS. LISTE) & QUERFORMAT
    ========================================================= */
 function detectAndApplyOrientationMode() {
   const isLandscapeViewport = window.innerWidth > window.innerHeight && window.innerWidth <= 1024;
@@ -215,7 +215,7 @@ function updateIphoneBtnState() {
 }
 
 /* =========================================================
-   5. SEITENMENÜ (DRAWER), FARBSCHEMATA & MODALS
+5. SEITENMENÜ (DRAWER), FARBSCHEMATA & MODALS
    ========================================================= */
 function toggleSideDrawer() {
   const drawer = document.getElementById('sideMenuDrawer');
@@ -315,7 +315,7 @@ function showToast(msg) {
 }
 
 /* =========================================================
-   6. SWIPE-NEULADEN & SYNCHRONISIERUNG AUF IPAD & HANDY
+6. SWIPE-NEULADEN & SYNCHRONISIERUNG AUF IPAD & HANDY
    ========================================================= */
 var touchStartY = 0;
 var touchPullActive = false;
@@ -361,7 +361,11 @@ async function triggerSwipeReloadAndSync(silent = false) {
   if (!silent) {
     showToast('🔄 Aktualisiere App & synchronisiere mit Google / Drive...');
   }
-  if (typeof refreshDocsCache === 'function') await refreshDocsCache();
+  if (typeof sanitizeAndDeduplicateDocsSilent === 'function') {
+    await sanitizeAndDeduplicateDocsSilent();
+  } else if (typeof refreshDocsCache === 'function') {
+    await refreshDocsCache();
+  }
   if (typeof renderAll === 'function') renderAll();
   if (typeof isGoogleConnected === 'function' && isGoogleConnected()) {
     if (typeof syncWithGoogleTasksAPI === 'function') {
@@ -374,105 +378,7 @@ async function triggerSwipeReloadAndSync(silent = false) {
 }
 
 /* =========================================================
-   7. DATEIEN OHNE DOPPELN IN DER ZEITERFASSUNG ANZEIGEN
-   ========================================================= */
-function deduplicateModuleDocs() {
-  if (!window.appState || !Array.isArray(appState.moduleDocs)) return 0;
-
-  const seenKeys = new Set();
-  const uniqueDocs = [];
-  let removedCount = 0;
-
-  for (const doc of appState.moduleDocs) {
-    if (!doc) continue;
-
-    const normalizedTitle = String(doc.title || doc.fileName || '').trim().toLowerCase();
-    const weekKey = (doc.weekIdx === null || doc.weekIdx === undefined) ? 'all' : String(doc.weekIdx);
-    const taskKey = String(doc.taskText || '').trim().toLowerCase();
-
-    const primaryKey = doc.driveFileId
-      ? `drive:${doc.driveFileId}:${weekKey}:${taskKey}`
-      : (doc.id ? `id:${doc.id}` : null);
-
-    const secondaryKey = `meta:${doc.moduleShort || ''}|${weekKey}|${taskKey}|${normalizedTitle}|${doc.size || 0}`;
-
-    if ((primaryKey && seenKeys.has(primaryKey)) || seenKeys.has(secondaryKey)) {
-      removedCount++;
-      continue;
-    }
-
-    if (primaryKey) seenKeys.add(primaryKey);
-    seenKeys.add(secondaryKey);
-    uniqueDocs.push(doc);
-  }
-
-  if (removedCount > 0) {
-    appState.moduleDocs = uniqueDocs;
-    if (typeof persistState === 'function') persistState();
-  }
-
-  return removedCount;
-}
-
-function getDocsForTimeTrackingTask(weekIdx, shortName, taskText, taskIdx = -1) {
-  if (!window.appState || !Array.isArray(appState.moduleDocs)) return [];
-  deduplicateModuleDocs();
-
-  const cleanTask = String(taskText || '').trim().toLowerCase();
-  const matched = [];
-  const usedIds = new Set();
-
-  for (const doc of appState.moduleDocs) {
-    if (!doc || doc.moduleShort !== shortName) continue;
-    if (usedIds.has(doc.id)) continue;
-
-    const docWeek = (doc.weekIdx === null || doc.weekIdx === undefined || doc.weekIdx === -1)
-      ? null
-      : Number(doc.weekIdx);
-
-    const sameWeek = (weekIdx !== null && weekIdx !== undefined && Number(weekIdx) >= 0)
-      ? (docWeek === Number(weekIdx))
-      : false;
-
-    const docTask = String(doc.taskText || '').trim().toLowerCase();
-    const sameTaskText = cleanTask && docTask && (docTask === cleanTask || docTask.includes(cleanTask) || cleanTask.includes(docTask));
-    const sameTaskIdx = (taskIdx >= 0 && doc.taskIdx !== undefined && Number(doc.taskIdx) === Number(taskIdx));
-
-    if (sameWeek && (sameTaskText || sameTaskIdx)) {
-      usedIds.add(doc.id);
-      matched.push(doc);
-    }
-  }
-
-  return matched;
-}
-
-function renderTimeTrackingDocChips(weekIdx, shortName, taskText, taskIdx = -1) {
-  const docs = getDocsForTimeTrackingTask(weekIdx, shortName, taskText, taskIdx);
-  if (!docs || docs.length === 0) return '';
-
-  const chipsHtml = docs.map(doc => {
-    const isSol = doc.category === 'Lösungen' || /lösung|loesung|solution/i.test(doc.title || '');
-    const icon = isSol ? '✅' : '📄';
-    const cls = isSol ? 'task-doc-chip solution-chip' : 'task-doc-chip';
-    const safeId = typeof escapeAttr === 'function' ? escapeAttr(doc.id) : String(doc.id);
-    const safeTitle = typeof escapeHtml === 'function' ? escapeHtml(doc.title || doc.fileName || 'Dokument') : String(doc.title || '');
-
-    return `
-      <span class="${cls}"
-            onclick="event.stopPropagation(); if (typeof previewModuleDoc === 'function') previewModuleDoc('${safeId}');"
-            title="${safeTitle} – Klicken zum Öffnen">
-        <span>${icon}</span>
-        <span class="task-doc-chip-title">${safeTitle}</span>
-      </span>
-    `;
-  }).join('');
-
-  return `<div class="task-docs-row" style="margin-top:6px;">${chipsHtml}</div>`;
-}
-
-/* =========================================================
-   8. GELÖSCHT-SPEICHER FÜR DATEIEN & ALLES ENDGÜLTIG LÖSCHEN
+7. GELÖSCHT-SPEICHER FÜR DATEIEN & ALLES ENDGÜLTIG LÖSCHEN
    ========================================================= */
 function ensureTrashArrays() {
   if (!window.appState) return;
@@ -482,27 +388,6 @@ function ensureTrashArrays() {
   if (!Array.isArray(appState.deletedDocsHistory)) {
     appState.deletedDocsHistory = [];
   }
-}
-
-function moveDocToTrash(docId) {
-  if (!window.appState || !Array.isArray(appState.moduleDocs)) return false;
-  ensureTrashArrays();
-
-  const idx = appState.moduleDocs.findIndex(d => d && d.id === docId);
-  if (idx === -1) return false;
-
-  const [removedDoc] = appState.moduleDocs.splice(idx, 1);
-  removedDoc.deletedAt = new Date().toISOString();
-
-  if (!appState.deletedDocsHistory.some(d => d && d.id === removedDoc.id)) {
-    appState.deletedDocsHistory.unshift(removedDoc);
-  }
-
-  if (typeof persistState === 'function') persistState();
-  if (typeof renderAll === 'function') renderAll();
-  renderTrashModalContent();
-  showToast('🗑️ Datei in den Gelöscht-Speicher verschoben.');
-  return true;
 }
 
 function restoreDeletedDoc(docId) {
@@ -517,8 +402,12 @@ function restoreDeletedDoc(docId) {
   if (!appState.moduleDocs.some(d => d && d.id === doc.id)) {
     appState.moduleDocs.push(doc);
   }
+  if (appState.deletedDocIds && appState.deletedDocIds[doc.id]) {
+    delete appState.deletedDocIds[doc.id];
+  }
 
-  if (typeof persistState === 'function') persistState();
+  if (typeof saveState === 'function') saveState();
+  if (typeof refreshDocsCache === 'function') refreshDocsCache();
   if (typeof renderAll === 'function') renderAll();
   renderTrashModalContent();
   showToast('♻️ Datei wiederhergestellt!');
@@ -530,13 +419,16 @@ async function permanentlyDeleteDocFromTrash(docId) {
   const idx = appState.deletedDocsHistory.findIndex(d => d && d.id === docId);
   if (idx === -1) return;
 
-  appState.deletedDocsHistory.splice(idx, 1);
+  const [removed] = appState.deletedDocsHistory.splice(idx, 1);
 
   if (typeof deleteDocBlobFromDB === 'function') {
     try { await deleteDocBlobFromDB(docId); } catch (e) { console.warn(e); }
   }
+  if (removed?.driveFileId && typeof isGoogleConnected === 'function' && isGoogleConnected() && typeof deleteDocFromGoogleDrive === 'function') {
+    try { await deleteDocFromGoogleDrive(removed.driveFileId); } catch (e) {}
+  }
 
-  if (typeof persistState === 'function') persistState();
+  if (typeof saveState === 'function') saveState();
   renderTrashModalContent();
   showToast('🗑️ Datei endgültig gelöscht.');
 }
@@ -564,13 +456,16 @@ async function emptyEntireTrash() {
       if (doc && doc.id) {
         try { await deleteDocBlobFromDB(doc.id); } catch (e) { console.warn(e); }
       }
+      if (doc?.driveFileId && typeof isGoogleConnected === 'function' && isGoogleConnected() && typeof deleteDocFromGoogleDrive === 'function') {
+        try { await deleteDocFromGoogleDrive(doc.driveFileId); } catch (e) {}
+      }
     }
   }
 
   appState.deletedTasksHistory = [];
   appState.deletedDocsHistory = [];
 
-  if (typeof persistState === 'function') persistState();
+  if (typeof saveState === 'function') saveState();
   renderTrashModalContent();
   showToast('🧹 Gelöscht-Speicher wurde vollständig geleert.');
 }
@@ -622,19 +517,27 @@ function renderTrashModalContent(containerId = 'deletedItemsContainer') {
   if (tab === 'all' || tab === 'tasks') {
     if (tasks.length > 0) {
       listHtml += `<h4 style="margin:10px 0 6px;">Gelöschte Aufgaben</h4>`;
-      listHtml += tasks.map((t, idx) => `
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; margin-bottom:6px; border:1px solid var(--border, #e5e7eb); border-radius:8px;">
-          <div style="min-width:0;">
-            <div style="font-weight:600; word-break:break-word;">${escapeFn(t.text || 'Aufgabe')}</div>
-            <div style="font-size:12px; opacity:0.75;">${escapeFn(t.moduleShort || '')} ${t.weekLabel ? '· ' + escapeFn(t.weekLabel) : ''}</div>
+      listHtml += tasks.map((t) => {
+        const taskTitle = t.item?.text || t.text || 'Aufgabe';
+        const modLabel = t.shortName || t.moduleShort || '';
+        const wkLabel = (t.weekLabel || '').replace(/\n/g, ' ');
+        const restoreAction = t.restoreId && typeof handleRestoreDeletedTask === 'function'
+          ? `handleRestoreDeletedTask('${attrFn(t.restoreId)}')`
+          : '';
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; margin-bottom:6px; border:1px solid var(--border, #e5e7eb); border-radius:8px;">
+            <div style="min-width:0;">
+              <div style="font-weight:600; word-break:break-word;">${escapeFn(taskTitle)}</div>
+              <div style="font-size:12px; opacity:0.75;">${escapeFn(modLabel)} ${wkLabel ? '· ' + escapeFn(wkLabel) : ''}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-shrink:0;">
+              <button type="button" class="btn btn-secondary" onclick="${restoreAction}">
+                ♻️ Wiederherstellen
+              </button>
+            </div>
           </div>
-          <div style="display:flex; gap:6px; flex-shrink:0;">
-            <button type="button" class="btn btn-secondary" onclick="if (typeof restoreDeletedTask === 'function') restoreDeletedTask(${idx});">
-              ♻️ Wiederherstellen
-            </button>
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
   }
 
@@ -645,7 +548,7 @@ function renderTrashModalContent(containerId = 'deletedItemsContainer') {
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; margin-bottom:6px; border:1px solid var(--border, #e5e7eb); border-radius:8px;">
           <div style="min-width:0;">
             <div style="font-weight:600; word-break:break-word;">📄 ${escapeFn(d.title || d.fileName || 'Datei')}</div>
-            <div style="font-size:12px; opacity:0.75;">${escapeFn(d.moduleShort || 'Allgemein')} ${d.category ? '· ' + escapeFn(d.category) : ''}</div>
+            <div style="font-size:12px; opacity:0.75;">${escapeFn(d.module || d.moduleShort || 'Allgemein')} ${d.category ? '· ' + escapeFn(d.category) : ''}</div>
           </div>
           <div style="display:flex; gap:6px; flex-shrink:0;">
             <button type="button" class="btn btn-secondary" onclick="restoreDeletedDoc('${attrFn(d.id)}')">
@@ -667,160 +570,6 @@ function renderTrashModalContent(containerId = 'deletedItemsContainer') {
   container.innerHTML = headerHtml + listHtml;
 }
 
-/* =========================================================
-   9. AUTO-STOPP BEIM ABHAKEN & „AUFGABE FERTIG“-BUTTON
-   ========================================================= */
-function stopTrackingForTaskIfActive(weekIdx, shortName, itemIdx) {
-  if (!window.appState) return false;
-  const item = appState.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
-  let stoppedSomething = false;
-
-  if (
-    typeof activeTaskTimer !== 'undefined' &&
-    activeTaskTimer &&
-    Number(activeTaskTimer.weekIdx) === Number(weekIdx) &&
-    String(activeTaskTimer.shortName) === String(shortName) &&
-    Number(activeTaskTimer.itemIdx) === Number(itemIdx)
-  ) {
-    const elapsedNow = Math.max(0, Math.floor((Date.now() - activeTaskTimer.startedAt) / 1000));
-    if (item) {
-      item.elapsedSec = (Number(item.elapsedSec) || 0) + elapsedNow;
-    }
-    activeTaskTimer = null;
-    stoppedSomething = true;
-  }
-
-  if (
-    typeof pomodoroState !== 'undefined' &&
-    pomodoroState &&
-    pomodoroState.running &&
-    pomodoroState.linkedTask &&
-    Number(pomodoroState.linkedTask.weekIdx) === Number(weekIdx) &&
-    String(pomodoroState.linkedTask.shortName) === String(shortName) &&
-    Number(pomodoroState.linkedTask.itemIdx) === Number(itemIdx)
-  ) {
-    if (typeof pausePomodoroTimer === 'function') {
-      pausePomodoroTimer(true);
-    } else {
-      pomodoroState.running = false;
-      if (pomodoroState.intervalId) {
-        clearInterval(pomodoroState.intervalId);
-        pomodoroState.intervalId = null;
-      }
-    }
-    stoppedSomething = true;
-  }
-
-  return stoppedSomething;
-}
-
-function completeTaskAndStopTracking(weekIdx, shortName, itemIdx, forceDone = true) {
-  if (!window.appState) return;
-  const item = appState.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
-  if (!item) return;
-
-  const nextDone = forceDone ? true : !item.done;
-  item.done = nextDone;
-  if (item.done) {
-    item.inProgress = false;
-  }
-
-  const wasTracking = stopTrackingForTaskIfActive(weekIdx, shortName, itemIdx);
-
-  if (typeof persistState === 'function') persistState();
-  if (typeof saveState === 'function') saveState();
-  if (typeof renderAll === 'function') renderAll();
-  if (typeof updateLiveTrackingBanner === 'function') updateLiveTrackingBanner();
-  renderTimeTrackingFinishButton();
-
-  if (item.done && wasTracking) {
-    showToast(`✅ „${item.text}“ erledigt & Zeiterfassung gestoppt!`);
-  } else if (item.done) {
-    showToast(`✅ „${item.text}“ als erledigt markiert.`);
-  } else {
-    showToast(`↩️ „${item.text}“ wieder als offen markiert.`);
-  }
-}
-
-function installAutoStopOnTaskDoneHook() {
-  if (typeof window.toggleTaskDone === 'function' && !window.toggleTaskDone._autoStopWrapped) {
-    const origToggleTaskDone = window.toggleTaskDone;
-    const wrappedToggleTaskDone = function(weekIdx, shortName, itemIdx, ...rest) {
-      const item = window.appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
-      const willBecomeDone = item ? !item.done : true;
-      const result = origToggleTaskDone.apply(this, [weekIdx, shortName, itemIdx, ...rest]);
-      if (willBecomeDone) {
-        stopTrackingForTaskIfActive(weekIdx, shortName, itemIdx);
-        if (typeof persistState === 'function') persistState();
-        if (typeof saveState === 'function') saveState();
-        if (typeof updateLiveTrackingBanner === 'function') updateLiveTrackingBanner();
-        renderTimeTrackingFinishButton();
-      }
-      return result;
-    };
-    wrappedToggleTaskDone._autoStopWrapped = true;
-    window.toggleTaskDone = wrappedToggleTaskDone;
-  }
-}
-
-function renderTimeTrackingFinishButton() {
-  const hostId = 'timeStudioFinishTaskBtnWrap';
-  let wrap = document.getElementById(hostId);
-
-  if (!wrap) {
-    const startBtn =
-      document.getElementById('studioStartPomodoroBtn') ||
-      document.getElementById('studioStartStopwatchBtn') ||
-      document.getElementById('pomodoroStartBtn');
-    if (startBtn && startBtn.parentElement) {
-      wrap = document.createElement('span');
-      wrap.id = hostId;
-      startBtn.parentElement.appendChild(wrap);
-    }
-  }
-
-  if (!wrap) return;
-
-  const linked =
-    (typeof activeTaskTimer !== 'undefined' && activeTaskTimer) ? activeTaskTimer :
-    (typeof pomodoroState !== 'undefined' && pomodoroState?.linkedTask) ? pomodoroState.linkedTask :
-    null;
-
-  if (!linked) {
-    wrap.innerHTML = '';
-    return;
-  }
-
-  const item = window.appState?.weeks?.[linked.weekIdx]?.cells?.[linked.shortName]?.[linked.itemIdx];
-  if (!item) {
-    wrap.innerHTML = '';
-    return;
-  }
-
-  const isDone = Boolean(item.done);
-  const safeMod = typeof escapeAttr === 'function' ? escapeAttr(linked.shortName) : String(linked.shortName);
-  wrap.innerHTML = `
-    <button type="button"
-            class="btn ${isDone ? 'btn-secondary' : 'btn-primary'}"
-            style="${!isDone ? 'background:#16a34a; border-color:#15803d; color:#fff; font-weight:700;' : ''}"
-            onclick="completeTaskAndStopTracking(${Number(linked.weekIdx)}, '${safeMod}', ${Number(linked.itemIdx)}, true)">
-      ${isDone ? '✅ Aufgabe erledigt' : '✅ Aufgabe fertig & Timer stoppen'}
-    </button>
-  `;
-}
-
-function getTimeTrackingTaskFinishButtonHtml(weekIdx, shortName, itemIdx, isDone = false) {
-  const safeMod = typeof escapeAttr === 'function' ? escapeAttr(shortName) : String(shortName);
-  return `
-    <button type="button"
-            class="btn btn-sm ${isDone ? 'btn-outline' : 'btn-primary'}"
-            style="${!isDone ? 'background:#16a34a; border-color:#15803d; color:#fff;' : ''}"
-            onclick="event.stopPropagation(); completeTaskAndStopTracking(${Number(weekIdx)}, '${safeMod}', ${Number(itemIdx)}, ${!isDone});">
-      ${isDone ? '✅ Erledigt' : '✅ Aufgabe fertig'}
-    </button>
-  `;
-}
-
 window.addEventListener('DOMContentLoaded', () => {
   detectAndApplyOrientationMode();
   applyMobileLayoutPreference(false);
@@ -828,9 +577,6 @@ window.addEventListener('DOMContentLoaded', () => {
   initDragAutoScroll();
   setTimeout(() => {
     updateStickyHeaderOffset();
-    installAutoStopOnTaskDoneHook();
-    deduplicateModuleDocs();
-    renderTimeTrackingFinishButton();
   }, 150);
   window.addEventListener('resize', detectAndApplyOrientationMode);
   window.addEventListener('orientationchange', () => {

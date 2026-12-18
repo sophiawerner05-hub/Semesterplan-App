@@ -649,11 +649,6 @@ function updatePomodoroUI() {
     stElapsedInfo.innerHTML = `<span>⏱️ Arbeitszeit an Aufgabe: ${formatDurationHM(currentTaskSec)}</span><span>${escapeHtml(modeInfo)}</span>`;
   }
 
-  // „Aufgabe fertig & Timer stoppen“-Button im Pomodoro-Studio aktualisieren
-  if (typeof renderTimeTrackingFinishButton === 'function') {
-    renderTimeTrackingFinishButton();
-  }
-
   ['pomodoroPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
     const el = document.getElementById(id);
     if (el && el.value !== pomodoroState.presetKey) el.value = pomodoroState.presetKey;
@@ -932,9 +927,6 @@ function renderTimeStudioView() {
           const docsHtml = (attachedDocs.length > 0 && typeof buildSingleDocChipHtml === 'function')
             ? `<div class="task-docs-row">${attachedDocs.map((doc, dIdx) => buildSingleDocChipHtml(doc, `tm_${e.weekIdx}_${e.shortName}_${e.itemIdx}_${dIdx}`)).join('')}</div>`
             : '';
-          const finishBtnHtml = typeof getTimeTrackingTaskFinishButtonHtml === 'function'
-            ? getTimeTrackingTaskFinishButtonHtml(e.weekIdx, e.shortName, e.itemIdx, Boolean(e.item.done))
-            : `<button type="button" class="btn btn-sm ${e.item.done ? 'btn-outline' : 'btn-primary'}" style="${!e.item.done ? 'background:#16a34a; border-color:#15803d; color:#fff;' : ''}" onclick="event.stopPropagation(); toggleTaskDone(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx})">${e.item.done ? '✅ Erledigt' : '✅ Aufgabe fertig'}</button>`;
 
           return `
             <li class="task-item ${statusClass}">
@@ -962,7 +954,6 @@ function renderTimeStudioView() {
                         onclick="openEditTaskTimeModal(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event)">
                   ✏️ Bearbeiten
                 </button>
-                ${finishBtnHtml}
                 <button type="button"
                         class="btn btn-danger-outline btn-sm"
                         onclick="resetSingleTaskTime(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event)">
@@ -1771,16 +1762,35 @@ function toggleTaskDone(weekIdx, shortName, itemIdx) {
   const willBecomeDone = !item.done;
   const taskKey = `${weekIdx}::${shortName}::${itemIdx}`;
   let stoppedTracking = false;
+  let addedSec = 0;
 
   if (willBecomeDone) {
-    if (activeTaskTimer && activeTaskTimer.weekIdx === weekIdx && activeTaskTimer.shortName === shortName && activeTaskTimer.itemIdx === itemIdx) {
-      commitActiveTaskTimerElapsed();
+    const isTaskTimerActive = Boolean(
+      activeTaskTimer &&
+      Number(activeTaskTimer.weekIdx) === Number(weekIdx) &&
+      String(activeTaskTimer.shortName) === String(shortName) &&
+      Number(activeTaskTimer.itemIdx) === Number(itemIdx)
+    );
+    const isPomodoroLinkedToTask = Boolean(pomodoroState && pomodoroState.linkedTaskKey === taskKey);
+
+    if (isTaskTimerActive) {
+      addedSec = commitActiveTaskTimerElapsed();
       activeTaskTimer = null;
       stoppedTracking = true;
     }
-    if (pomodoroState.running && pomodoroState.linkedTaskKey === taskKey) {
-      pausePomodoroTimer(false);
+
+    if (isPomodoroLinkedToTask || (pomodoroState && pomodoroState.running && isTaskTimerActive)) {
+      pomodoroState.running = false;
+      if (pomodoroState.intervalId) {
+        clearInterval(pomodoroState.intervalId);
+        pomodoroState.intervalId = null;
+      }
+      pomodoroState.linkedTaskKey = '';
       stoppedTracking = true;
+    }
+
+    if (stoppedTracking) {
+      trackingMode = 'none';
     }
   }
 
@@ -1788,10 +1798,12 @@ function toggleTaskDone(weekIdx, shortName, itemIdx) {
   if (item.done) item.inProgress = false;
   saveState();
   renderAll();
+  updatePomodoroUI();
   updateLiveTrackingBanner();
 
   if (stoppedTracking) {
-    showToast(`✅ „${stripModuleBracketsFromText(item.text, shortName)}“ erledigt & Zeiterfassung gestoppt!`);
+    const timeNote = addedSec > 0 ? ` (+${formatDurationHM(addedSec)})` : '';
+    showToast(`✅ „${stripModuleBracketsFromText(item.text, shortName)}“ erledigt & Zeiterfassung gestoppt${timeNote}!`);
   }
   if (typeof isGoogleConnected === 'function' && isGoogleConnected()) {
     pushSingleTaskToggleToGoogle(weekIdx, shortName, item);

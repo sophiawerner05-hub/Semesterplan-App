@@ -1,13 +1,13 @@
 /* =========================================================
    UNTERPROGRAMM 5: DOKUMENTENSPEICHER, SELBSTHEILENDE VORSCHAU,
-   EIGENE NAMENSVERGABE BEIM UPLOAD, PAPIERKORB & SORTIERUNG
-   (docs-manager.js)
+   EIGENE NAMENSVERGABE BEIM UPLOAD, PAPIERKORB,
+   STARKE DEDUPLIZIERUNG & SORTIERUNG (docs-manager.js)
    ========================================================= */
 var draggedDocId = null;
 var draggedDocFolderGroup = null;
 var pendingUploadQueue = [];
 var activePreviewObjectUrl = null;
-var openTaskFoldersSet = new Set(); 
+var openTaskFoldersSet = new Set();
 
 var lastDocDragStartTime = 0;
 var lastDocDragStartCoords = { x: 0, y: 0 };
@@ -52,23 +52,63 @@ function normalizeWeekLabelOneLine(lbl) {
   return String(lbl ? lbl : '').replace(/\n/g, ' ').trim();
 }
 
+function getEffectiveDocModule(doc) {
+  if (!doc) return '';
+  return String(doc.module || doc.moduleShort || '').trim();
+}
+
+function getEffectiveDocWeekLabel(doc) {
+  if (!doc) return '';
+  if (doc.weekLabel) return normalizeWeekLabelOneLine(doc.weekLabel);
+  if (doc.weekIdx !== null && doc.weekIdx !== undefined && Number(doc.weekIdx) >= 0 && appState?.weeks?.[Number(doc.weekIdx)]) {
+    return normalizeWeekLabelOneLine(appState.weeks[Number(doc.weekIdx)].weekLabel);
+  }
+  return '';
+}
+
+function getDocDedupeFingerprint(doc) {
+  const mod = getEffectiveDocModule(doc).toLowerCase();
+  const wk = getEffectiveDocWeekLabel(doc).toLowerCase();
+  const tsk = (typeof normalizeTaskTextForMatch === 'function')
+    ? normalizeTaskTextForMatch(doc.taskText || '', mod)
+    : String(doc.taskText || '').trim().toLowerCase();
+  const fileKey = String(doc.fileName || '').trim().toLowerCase();
+  const titleKey = String(doc.title || '').trim().toLowerCase();
+  const nameKey = fileKey || titleKey;
+  const sizeKey = Number(doc.sizeBytes || doc.size || 0);
+
+  return `${mod}|${wk}|${tsk}|${nameKey}|${sizeKey}`;
+}
+
 function isSameWeekLabelOrId(docWeekLabel, targetWeekObj) {
   if (!targetWeekObj) return false;
   const docWkNorm = normalizeWeekLabelOneLine(docWeekLabel);
   if (!docWkNorm) return false;
   const targetWkNorm = normalizeWeekLabelOneLine(targetWeekObj.weekLabel);
   if (docWkNorm === targetWkNorm) return true;
-  return resolveWeekIdFromLabelOrId(docWkNorm) === targetWeekObj.id;
+  return (typeof resolveWeekIdFromLabelOrId === 'function')
+    ? resolveWeekIdFromLabelOrId(docWkNorm) === targetWeekObj.id
+    : false;
 }
 
 function getNextSortOrderInScope(moduleName, weekLabelOneLine, taskText = '') {
-  const wkId = resolveWeekIdFromLabelOrId(weekLabelOneLine);
-  const normTask = normalizeTaskTextForMatch(taskText, moduleName);
+  const wkId = (typeof resolveWeekIdFromLabelOrId === 'function')
+    ? resolveWeekIdFromLabelOrId(weekLabelOneLine)
+    : weekLabelOneLine;
+  const normTask = (typeof normalizeTaskTextForMatch === 'function')
+    ? normalizeTaskTextForMatch(taskText, moduleName)
+    : String(taskText || '').trim().toLowerCase();
   let maxOrder = 0;
   for (const d of cachedDocsList) {
-    if (d.module !== moduleName) continue;
-    if (resolveWeekIdFromLabelOrId(d.weekLabel) !== wkId) continue;
-    if (normalizeTaskTextForMatch(d.taskText ? d.taskText : '', moduleName) !== normTask) continue;
+    if (getEffectiveDocModule(d) !== moduleName) continue;
+    const dWkId = (typeof resolveWeekIdFromLabelOrId === 'function')
+      ? resolveWeekIdFromLabelOrId(getEffectiveDocWeekLabel(d))
+      : getEffectiveDocWeekLabel(d);
+    if (dWkId !== wkId) continue;
+    const dTaskNorm = (typeof normalizeTaskTextForMatch === 'function')
+      ? normalizeTaskTextForMatch(d.taskText || '', moduleName)
+      : String(d.taskText || '').trim().toLowerCase();
+    if (dTaskNorm !== normTask) continue;
     const ord = typeof d.sortOrder === 'number' ? d.sortOrder : 0;
     if (ord > maxOrder) maxOrder = ord;
   }
@@ -78,59 +118,86 @@ function getNextSortOrderInScope(moduleName, weekLabelOneLine, taskText = '') {
 function getDocsForTask(weekIdx, shortName, taskText) {
   const week = (appState && appState.weeks) ? appState.weeks[weekIdx] : null;
   if (!week) return [];
-  const cleanTaskNorm = normalizeTaskTextForMatch(taskText, shortName);
+  const cleanTaskNorm = (typeof normalizeTaskTextForMatch === 'function')
+    ? normalizeTaskTextForMatch(taskText, shortName)
+    : String(taskText || '').trim().toLowerCase();
   if (!cleanTaskNorm) return [];
 
-  const expectedHash = computeTaskHash(shortName, week.id, taskText);
-  const taskTokens = extractTaskTokens(cleanTaskNorm);
+  const expectedHash = (typeof computeTaskHash === 'function')
+    ? computeTaskHash(shortName, week.id, taskText)
+    : '';
+  const taskTokens = (typeof extractTaskTokens === 'function')
+    ? extractTaskTokens(cleanTaskNorm)
+    : [];
 
+  const seenFingerprints = new Set();
   const matched = cachedDocsList.filter(doc => {
-    if (doc.module !== shortName) return false;
+    if (!doc) return false;
+    if (getEffectiveDocModule(doc) !== shortName) return false;
 
-    if (doc.taskHash && doc.taskHash === expectedHash) {
-      return true;
+    const effWeekLabel = getEffectiveDocWeekLabel(doc);
+    let isMatch = false;
+
+    if (doc.taskHash && expectedHash && doc.taskHash === expectedHash) {
+      isMatch = true;
+    } else {
+      const docTaskNorm = (typeof normalizeTaskTextForMatch === 'function')
+        ? normalizeTaskTextForMatch(doc.taskText || '', shortName)
+        : String(doc.taskText || '').trim().toLowerCase();
+      const sameWeek = !effWeekLabel || isSameWeekLabelOrId(effWeekLabel, week);
+
+      if (docTaskNorm && sameWeek) {
+        if (docTaskNorm === cleanTaskNorm) isMatch = true;
+        else if (docTaskNorm.length >= 20 && cleanTaskNorm.startsWith(docTaskNorm)) isMatch = true;
+        else if (cleanTaskNorm.length >= 20 && docTaskNorm.startsWith(cleanTaskNorm)) isMatch = true;
+      } else if (!doc.manualOverride && isSameWeekLabelOrId(effWeekLabel, week) && !docTaskNorm && taskTokens.length > 0) {
+        const docTokens = (typeof extractTaskTokens === 'function')
+          ? extractTaskTokens(`${doc.fileName || ''} ${doc.title || ''}`)
+          : [];
+        if (taskTokens.some(t => docTokens.includes(t))) isMatch = true;
+      }
     }
 
-    const docTaskNorm = normalizeTaskTextForMatch(doc.taskText ? doc.taskText : '', shortName);
-    const sameWeek = !doc.weekLabel || isSameWeekLabelOrId(doc.weekLabel, week);
+    if (!isMatch) return false;
 
-    if (docTaskNorm && sameWeek) {
-      if (docTaskNorm === cleanTaskNorm) return true;
-      if (docTaskNorm.length >= 24 && cleanTaskNorm.startsWith(docTaskNorm)) return true;
-      if (cleanTaskNorm.length >= 24 && docTaskNorm.startsWith(cleanTaskNorm)) return true;
-    }
-
-    if (doc.manualOverride) {
-      return false;
-    }
-
-    if (isSameWeekLabelOrId(doc.weekLabel, week) && !docTaskNorm && taskTokens.length > 0) {
-      const docTokens = extractTaskTokens((doc.fileName ? doc.fileName : '') + ' ' + (doc.title ? doc.title : ''));
-      if (taskTokens.some(t => docTokens.includes(t))) return true;
-    }
-    return false;
+    const fp = getDocDedupeFingerprint(doc);
+    if (seenFingerprints.has(fp)) return false;
+    seenFingerprints.add(fp);
+    return true;
   });
 
-  return sortDocsByOrder(matched);
+  return (typeof sortDocsByOrder === 'function') ? sortDocsByOrder(matched) : matched;
 }
 
 function getRemainingWeekDocs(weekIdx, shortName, shownDocIds) {
   const week = (appState && appState.weeks) ? appState.weeks[weekIdx] : null;
   if (!week) return [];
-  const remaining = cachedDocsList.filter(doc =>
-    doc.module === shortName &&
-    isSameWeekLabelOrId(doc.weekLabel, week) &&
-    !shownDocIds.has(doc.id)
-  );
-  return sortDocsByOrder(remaining);
+  const seenFp = new Set();
+  const remaining = cachedDocsList.filter(doc => {
+    if (!doc) return false;
+    if (getEffectiveDocModule(doc) !== shortName) return false;
+    if (!isSameWeekLabelOrId(getEffectiveDocWeekLabel(doc), week)) return false;
+    if (shownDocIds && shownDocIds.has(doc.id)) return false;
+    const fp = getDocDedupeFingerprint(doc);
+    if (seenFp.has(fp)) return false;
+    seenFp.add(fp);
+    return true;
+  });
+  return (typeof sortDocsByOrder === 'function') ? sortDocsByOrder(remaining) : remaining;
 }
 
 function getGeneralModuleDocs(shortName) {
-  const gen = cachedDocsList.filter(doc =>
-    doc.module === shortName &&
-    !normalizeWeekLabelOneLine(doc.weekLabel)
-  );
-  return sortDocsByOrder(gen);
+  const seenFp = new Set();
+  const gen = cachedDocsList.filter(doc => {
+    if (!doc) return false;
+    if (getEffectiveDocModule(doc) !== shortName) return false;
+    if (getEffectiveDocWeekLabel(doc)) return false;
+    const fp = getDocDedupeFingerprint(doc);
+    if (seenFp.has(fp)) return false;
+    seenFp.add(fp);
+    return true;
+  });
+  return (typeof sortDocsByOrder === 'function') ? sortDocsByOrder(gen) : gen;
 }
 
 /* =========================================================
@@ -141,8 +208,12 @@ async function moveAttachedDocsWithTask(oldWeekIdx, oldMod, oldTaskText, newWeek
   const newWeek = (appState && appState.weeks) ? appState.weeks[newWeekIdx] : null;
   if (!oldWeek || !newWeek) return 0;
 
-  const cleanOldTask = stripModuleBracketsFromText(oldTaskText, oldMod);
-  const cleanNewTask = stripModuleBracketsFromText(newTaskText, newMod);
+  const cleanOldTask = (typeof stripModuleBracketsFromText === 'function')
+    ? stripModuleBracketsFromText(oldTaskText, oldMod)
+    : oldTaskText;
+  const cleanNewTask = (typeof stripModuleBracketsFromText === 'function')
+    ? stripModuleBracketsFromText(newTaskText, newMod)
+    : newTaskText;
   const newWeekOneLine = normalizeWeekLabelOneLine(newWeek.weekLabel);
 
   const attachedDocs = getDocsForTask(oldWeekIdx, oldMod, cleanOldTask);
@@ -153,9 +224,13 @@ async function moveAttachedDocsWithTask(oldWeekIdx, oldMod, oldTaskText, newWeek
 
   for (const doc of attachedDocs) {
     doc.module = newMod;
+    doc.moduleShort = newMod;
     doc.weekLabel = newWeekOneLine;
+    doc.weekIdx = newWeekIdx;
     doc.taskText = cleanNewTask;
-    doc.taskHash = computeTaskHash(newMod, newWeek.id, cleanNewTask);
+    doc.taskHash = (typeof computeTaskHash === 'function')
+      ? computeTaskHash(newMod, newWeek.id, cleanNewTask)
+      : '';
     doc.sortOrder = orderCounter;
     orderCounter += 10;
     doc.manualOverride = true;
@@ -178,16 +253,26 @@ async function moveAttachedDocsWithTask(oldWeekIdx, oldMod, oldTaskText, newWeek
    ========================================================= */
 function getPeerDocsInSameScope(doc) {
   if (!doc) return [];
-  const docWkId = resolveWeekIdFromLabelOrId(doc.weekLabel);
-  const docTaskNorm = normalizeTaskTextForMatch(doc.taskText ? doc.taskText : '', doc.module);
+  const docMod = getEffectiveDocModule(doc);
+  const docWkId = (typeof resolveWeekIdFromLabelOrId === 'function')
+    ? resolveWeekIdFromLabelOrId(getEffectiveDocWeekLabel(doc))
+    : getEffectiveDocWeekLabel(doc);
+  const docTaskNorm = (typeof normalizeTaskTextForMatch === 'function')
+    ? normalizeTaskTextForMatch(doc.taskText || '', docMod)
+    : String(doc.taskText || '').trim().toLowerCase();
 
   const peers = cachedDocsList.filter(d => {
-    if (d.module !== doc.module) return false;
-    if (resolveWeekIdFromLabelOrId(d.weekLabel) !== docWkId) return false;
-    const dTaskNorm = normalizeTaskTextForMatch(d.taskText ? d.taskText : '', d.module);
+    if (getEffectiveDocModule(d) !== docMod) return false;
+    const dWkId = (typeof resolveWeekIdFromLabelOrId === 'function')
+      ? resolveWeekIdFromLabelOrId(getEffectiveDocWeekLabel(d))
+      : getEffectiveDocWeekLabel(d);
+    if (dWkId !== docWkId) return false;
+    const dTaskNorm = (typeof normalizeTaskTextForMatch === 'function')
+      ? normalizeTaskTextForMatch(d.taskText || '', docMod)
+      : String(d.taskText || '').trim().toLowerCase();
     return dTaskNorm === docTaskNorm;
   });
-  return sortDocsByOrder(peers);
+  return (typeof sortDocsByOrder === 'function') ? sortDocsByOrder(peers) : peers;
 }
 
 async function moveDocOrder(docId, direction, event) {
@@ -262,10 +347,19 @@ async function handleDocChipDropOnChip(event, targetDocId) {
   const tgtDoc = cachedDocsList.find(d => d.id === targetDocId);
   if (!srcDoc || !tgtDoc) return;
 
-  srcDoc.module = tgtDoc.module;
-  srcDoc.weekLabel = normalizeWeekLabelOneLine(tgtDoc.weekLabel);
-  srcDoc.taskText = stripModuleBracketsFromText(tgtDoc.taskText ? tgtDoc.taskText : '', tgtDoc.module);
-  srcDoc.taskHash = srcDoc.taskText ? computeTaskHash(srcDoc.module, srcDoc.weekLabel, srcDoc.taskText) : '';
+  const tgtMod = getEffectiveDocModule(tgtDoc);
+  const tgtWeek = getEffectiveDocWeekLabel(tgtDoc);
+  const tgtTask = (typeof stripModuleBracketsFromText === 'function')
+    ? stripModuleBracketsFromText(tgtDoc.taskText || '', tgtMod)
+    : (tgtDoc.taskText || '');
+
+  srcDoc.module = tgtMod;
+  srcDoc.moduleShort = tgtMod;
+  srcDoc.weekLabel = tgtWeek;
+  srcDoc.taskText = tgtTask;
+  srcDoc.taskHash = (tgtTask && typeof computeTaskHash === 'function')
+    ? computeTaskHash(tgtMod, tgtWeek, tgtTask)
+    : '';
   srcDoc.manualOverride = true;
   srcDoc.needsDriveUpdate = true;
 
@@ -292,8 +386,10 @@ async function handleDocChipDropOnChip(event, targetDocId) {
 5. KOMPAKTE DOKUMENT-CHIPS MIT DIREKTER KLICK-VORSCHAU & ⋯-MENÜ
    ========================================================= */
 function buildSingleDocChipHtml(doc, contextKey = 'chip') {
-  const catMeta = getCategoryMeta(doc.category);
-  const menuId = `docChipMenu_${contextKey}_${doc.id.replace(/[^a-zA-Z0-9_]/g, '')}`;
+  const catMeta = (typeof getCategoryMeta === 'function')
+    ? getCategoryMeta(doc.category)
+    : { icon: doc.category === 'Lösungen' ? '✅' : '📄', chipClass: doc.category === 'Lösungen' ? 'solution-chip' : '' };
+  const menuId = `docChipMenu_${contextKey}_${String(doc.id || '').replace(/[^a-zA-Z0-9_]/g, '')}`;
   const displayTitle = doc.title ? doc.title : (doc.fileName ? doc.fileName : 'Dokument');
 
   return `
@@ -307,7 +403,7 @@ function buildSingleDocChipHtml(doc, contextKey = 'chip') {
       <button type="button"
               class="task-doc-chip"
               onclick="event.stopPropagation(); event.preventDefault(); previewModuleDoc('${escapeAttr(doc.id)}');"
-              title="${escapeAttr(displayTitle)} (${escapeAttr(doc.category ? doc.category : 'Vorlesung')}) – Klicken für Vorschau">
+              title="${escapeAttr(displayTitle)} (${escapeAttr(doc.category || 'Vorlesung')}) – Klicken für Vorschau">
         <span>${catMeta.icon}</span>
         <span class="task-doc-chip-title">${escapeHtml(displayTitle)}</span>
       </button>
@@ -452,7 +548,9 @@ async function assignDocIdsToTarget(docIds, targetMod, targetWeekLabel, targetTa
   docDropOccurred = true;
   if (!Array.isArray(docIds) || docIds.length === 0) return 0;
   const cleanWeek = normalizeWeekLabelOneLine(targetWeekLabel);
-  const cleanTask = targetTaskText ? stripModuleBracketsFromText(targetTaskText, targetMod) : '';
+  const cleanTask = targetTaskText
+    ? ((typeof stripModuleBracketsFromText === 'function') ? stripModuleBracketsFromText(targetTaskText, targetMod) : targetTaskText)
+    : '';
   let nextOrder = getNextSortOrderInScope(targetMod, cleanWeek, cleanTask);
   let count = 0;
 
@@ -460,9 +558,12 @@ async function assignDocIdsToTarget(docIds, targetMod, targetWeekLabel, targetTa
     const doc = cachedDocsList.find(d => d.id === id);
     if (!doc) continue;
     doc.module = targetMod;
+    doc.moduleShort = targetMod;
     doc.weekLabel = cleanWeek;
     doc.taskText = cleanTask;
-    doc.taskHash = cleanTask ? computeTaskHash(targetMod, cleanWeek, cleanTask) : '';
+    doc.taskHash = (cleanTask && typeof computeTaskHash === 'function')
+      ? computeTaskHash(targetMod, cleanWeek, cleanTask)
+      : '';
     doc.sortOrder = nextOrder;
     nextOrder += 10;
     doc.manualOverride = true;
@@ -487,7 +588,9 @@ async function assignDocToTaskByDragDrop(docIdOrIds, targetWeekIdx, targetMod, t
   const taskItem = week?.cells?.[targetMod]?.[targetItemIdx];
   if (!week || !taskItem) return;
   const ids = Array.isArray(docIdOrIds) ? docIdOrIds : [docIdOrIds];
-  const cleanTaskText = stripModuleBracketsFromText(taskItem.text, targetMod);
+  const cleanTaskText = (typeof stripModuleBracketsFromText === 'function')
+    ? stripModuleBracketsFromText(taskItem.text, targetMod)
+    : taskItem.text;
   const movedCount = await assignDocIdsToTarget(ids, targetMod, week.weekLabel, cleanTaskText);
   if (movedCount) {
     showToast(`📎 ${movedCount > 1 ? movedCount + ' Dateien' : 'Dokument'} der Aufgabe „${cleanTaskText}“ zugeordnet!`);
@@ -506,17 +609,22 @@ async function handleDirectExternalFilesDropInCell(filesList, targetMod, targetW
       const memBlob = await normalizeToMemoryBlob(file, file.name, file.type);
       const guess = analyzeFileForSmartSorting(file.name, targetMod, '', targetWeekLabel, targetTaskText, true);
       const finalWeek = normalizeWeekLabelOneLine(targetWeekLabel ? targetWeekLabel : guess.weekLabel);
-      const finalTask = stripModuleBracketsFromText(targetTaskText ? targetTaskText : (guess.taskText ? guess.taskText : ''), targetMod);
+      const finalTask = (typeof stripModuleBracketsFromText === 'function')
+        ? stripModuleBracketsFromText(targetTaskText ? targetTaskText : (guess.taskText ? guess.taskText : ''), targetMod)
+        : (targetTaskText || guess.taskText || '');
       const nextOrd = getNextSortOrderInScope(targetMod, finalWeek, finalTask);
       const originalBaseName = file.name.replace(/\.[^/.]+$/, '').trim() || 'Dokument';
 
       const docRecord = {
         id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         module: targetMod,
+        moduleShort: targetMod,
         category: guess.category,
         weekLabel: finalWeek,
         taskText: finalTask,
-        taskHash: finalTask ? computeTaskHash(targetMod, finalWeek, finalTask) : '',
+        taskHash: (finalTask && typeof computeTaskHash === 'function')
+          ? computeTaskHash(targetMod, finalWeek, finalTask)
+          : '',
         title: originalBaseName,
         fileName: file.name,
         mimeType: inferMimeTypeFromFileName(file.name, file.type),
@@ -574,8 +682,8 @@ async function recalculateTaskDocTitles(moduleName, weekLabel, taskText) {
   if (!taskText) return;
   const wkNorm = normalizeWeekLabelOneLine(weekLabel);
   for (const doc of cachedDocsList) {
-    if (doc.module === moduleName && normalizeWeekLabelOneLine(doc.weekLabel) === wkNorm && doc.taskText === taskText) {
-      doc.taskHash = computeTaskHash(moduleName, wkNorm, taskText);
+    if (getEffectiveDocModule(doc) === moduleName && normalizeWeekLabelOneLine(getEffectiveDocWeekLabel(doc)) === wkNorm && doc.taskText === taskText) {
+      doc.taskHash = (typeof computeTaskHash === 'function') ? computeTaskHash(moduleName, wkNorm, taskText) : '';
       await putDocRecordInDB(doc);
     }
   }
@@ -583,15 +691,31 @@ async function recalculateTaskDocTitles(moduleName, weekLabel, taskText) {
 
 async function sanitizeAndDeduplicateDocsSilent() {
   await refreshDocsCache();
-  const seenKeys = new Set();
+  if (!window.appState) return;
+  if (!Array.isArray(appState.moduleDocs)) appState.moduleDocs = [];
+
+  const seenFingerprints = new Set();
+  const keptDocs = [];
+
   for (const doc of [...cachedDocsList]) {
-    const key = [doc.module, (doc.fileName ? doc.fileName : '').toLowerCase(), doc.sizeBytes ? doc.sizeBytes : 0, doc.taskHash ? doc.taskHash : ''].join('::');
-    if (seenKeys.has(key)) {
+    if (!doc) continue;
+    const effMod = getEffectiveDocModule(doc);
+    if (effMod && !doc.module) doc.module = effMod;
+    if (effMod && !doc.moduleShort) doc.moduleShort = effMod;
+    const effWk = getEffectiveDocWeekLabel(doc);
+    if (effWk && !doc.weekLabel) doc.weekLabel = effWk;
+
+    const fp = getDocDedupeFingerprint(doc);
+    if (seenFingerprints.has(fp)) {
       await deleteDocRecordFromDB(doc.id, false);
     } else {
-      seenKeys.add(key);
+      seenFingerprints.add(fp);
+      keptDocs.push(doc);
     }
   }
+
+  appState.moduleDocs = keptDocs;
+  cachedDocsList = [...keptDocs];
 }
 
 /* =========================================================
@@ -609,15 +733,24 @@ function renderModuleDocsView() {
     : appState.modules.filter(m => m.shortName === modFilter);
 
   grid.innerHTML = modulesToRender.map(mod => {
-    const modDocs = sortDocsByOrder(cachedDocsList.filter(d =>
-      d.module === mod.shortName &&
+    const seenFp = new Set();
+    const rawModDocs = cachedDocsList.filter(d =>
+      getEffectiveDocModule(d) === mod.shortName &&
       (catFilter === 'all' || d.category === catFilter)
-    ));
+    ).filter(d => {
+      const fp = getDocDedupeFingerprint(d);
+      if (seenFp.has(fp)) return false;
+      seenFp.add(fp);
+      return true;
+    });
+    const modDocs = (typeof sortDocsByOrder === 'function') ? sortDocsByOrder(rawModDocs) : rawModDocs;
 
     const groupsMap = new Map();
     for (const d of modDocs) {
-      const wk = normalizeWeekLabelOneLine(d.weekLabel);
-      const tsk = stripModuleBracketsFromText(d.taskText ? d.taskText : '', mod.shortName);
+      const wk = getEffectiveDocWeekLabel(d);
+      const tsk = (typeof stripModuleBracketsFromText === 'function')
+        ? stripModuleBracketsFromText(d.taskText || '', mod.shortName)
+        : (d.taskText || '');
       const groupKey = !wk ? '__GENERAL__' : (tsk ? `${wk}:::${tsk}` : `${wk}:::__WEEK_ONLY__`);
       if (!groupsMap.has(groupKey)) {
         groupsMap.set(groupKey, {
@@ -643,11 +776,13 @@ function renderModuleDocsView() {
         const folderDocIdsJson = escapeAttr(JSON.stringify(grp.docs.map(x => x.id)));
 
         const filesHtml = grp.docs.map(doc => {
-          const catMeta = getCategoryMeta(doc.category);
+          const catMeta = (typeof getCategoryMeta === 'function')
+            ? getCategoryMeta(doc.category)
+            : { icon: doc.category === 'Lösungen' ? '✅' : '📄' };
           const badgeClass = doc.category === 'Lösungen'
             ? 'doc-cat-solution'
             : (doc.category === 'Formelsammlung' ? 'doc-cat-formula' : (doc.category === 'Zusatz' ? 'doc-cat-extra' : ''));
-          const menuId = `storageDocMenu_${doc.id.replace(/[^a-zA-Z0-9_]/g, '')}`;
+          const menuId = `storageDocMenu_${String(doc.id || '').replace(/[^a-zA-Z0-9_]/g, '')}`;
 
           return `
             <div class="doc-compact-item"
@@ -782,7 +917,9 @@ function openUploadDocModal(preMod = '', preCat = 'Vorlesung', preWeek = '', pre
   const effectiveCat = preCat || (docsCatFilter && docsCatFilter !== 'all' ? docsCatFilter : 'Vorlesung');
 
   populateUploadDocModalDropdowns(effectiveMod, effectiveCat, preWeek);
-  window._preselectedUploadTaskText = preTaskText ? stripModuleBracketsFromText(preTaskText, effectiveMod) : '';
+  window._preselectedUploadTaskText = preTaskText
+    ? ((typeof stripModuleBracketsFromText === 'function') ? stripModuleBracketsFromText(preTaskText, effectiveMod) : preTaskText)
+    : '';
   renderPendingUploadQueue();
   openModal('uploadDocModal');
 }
@@ -828,7 +965,9 @@ function openUploadDocForTask(weekIdx, shortName, itemIdx, event) {
   const week = appState?.weeks?.[weekIdx];
   const item = week?.cells?.[shortName]?.[itemIdx];
   const wkOneLine = week ? normalizeWeekLabelOneLine(week.weekLabel) : '';
-  const cleanTask = item ? stripModuleBracketsFromText(item.text, shortName) : '';
+  const cleanTask = item
+    ? ((typeof stripModuleBracketsFromText === 'function') ? stripModuleBracketsFromText(item.text, shortName) : item.text)
+    : '';
   let guessedCat = 'Vorlesung';
   if (/übung|üb\b/i.test(cleanTask)) guessedCat = 'Übung';
   else if (/hörsaal|hsü/i.test(cleanTask)) guessedCat = 'Hörsaalübung';
@@ -910,12 +1049,22 @@ function buildTasksOptionsForModAndWeek(modName, weekLabelOneLine, selectedTask 
   const normWk = normalizeWeekLabelOneLine(weekLabelOneLine);
   const weekObj = (appState?.weeks || []).find(w => isSameWeekLabelOrId(normWk, w));
   const tasks = weekObj ? (weekObj.cells[modName] || []) : [];
-  const cleanSel = stripModuleBracketsFromText(selectedTask ? selectedTask : '', modName);
+  const cleanSel = (typeof stripModuleBracketsFromText === 'function')
+    ? stripModuleBracketsFromText(selectedTask || '', modName)
+    : (selectedTask || '');
   let html = `<option value="">– Ohne spezifische Aufgabe (Wochen-/Modul-Ordner) –</option>`;
   let matchedAny = false;
   for (const t of tasks) {
-    const clean = stripModuleBracketsFromText(t.text, modName);
-    const isSel = (normalizeTaskTextForMatch(clean, modName) === normalizeTaskTextForMatch(cleanSel, modName) && cleanSel !== '');
+    const clean = (typeof stripModuleBracketsFromText === 'function')
+      ? stripModuleBracketsFromText(t.text, modName)
+      : t.text;
+    const normClean = (typeof normalizeTaskTextForMatch === 'function')
+      ? normalizeTaskTextForMatch(clean, modName)
+      : clean.toLowerCase();
+    const normSel = (typeof normalizeTaskTextForMatch === 'function')
+      ? normalizeTaskTextForMatch(cleanSel, modName)
+      : cleanSel.toLowerCase();
+    const isSel = (normClean === normSel && cleanSel !== '');
     if (isSel) matchedAny = true;
     html += `<option value="${escapeAttr(clean)}" ${isSel ? 'selected' : ''}>🎯 ${escapeHtml(clean)}</option>`;
   }
@@ -950,11 +1099,15 @@ function updatePendingQueueItem(index, field, value) {
     const normWk = normalizeWeekLabelOneLine(entry.weekLabel);
     const wkObj = (appState?.weeks || []).find(w => isSameWeekLabelOrId(normWk, w));
     const tasks = wkObj ? (wkObj.cells[entry.module] || []) : [];
-    const matchingCatTask = tasks.find(t => doesTaskMatchCategory(t.text, entry.category));
+    const matchingCatTask = tasks.find(t => typeof doesTaskMatchCategory === 'function' && doesTaskMatchCategory(t.text, entry.category));
     if (matchingCatTask) {
-      entry.taskText = stripModuleBracketsFromText(matchingCatTask.text, entry.module);
+      entry.taskText = (typeof stripModuleBracketsFromText === 'function')
+        ? stripModuleBracketsFromText(matchingCatTask.text, entry.module)
+        : matchingCatTask.text;
     } else if (tasks.length === 1) {
-      entry.taskText = stripModuleBracketsFromText(tasks[0].text, entry.module);
+      entry.taskText = (typeof stripModuleBracketsFromText === 'function')
+        ? stripModuleBracketsFromText(tasks[0].text, entry.module)
+        : tasks[0].text;
     } else {
       entry.taskText = '';
     }
@@ -965,9 +1118,11 @@ function updatePendingQueueItem(index, field, value) {
   if (field === 'category' || field === 'taskText') {
     if (field === 'taskText' && entry.taskText && !entry.weekLabel && appState?.weeks) {
       const foundWk = appState.weeks.find(w =>
-        (w.cells[entry.module] || []).some(t =>
-          normalizeTaskTextForMatch(t.text, entry.module) === normalizeTaskTextForMatch(entry.taskText, entry.module)
-        )
+        (w.cells[entry.module] || []).some(t => {
+          const n1 = (typeof normalizeTaskTextForMatch === 'function') ? normalizeTaskTextForMatch(t.text, entry.module) : t.text.toLowerCase();
+          const n2 = (typeof normalizeTaskTextForMatch === 'function') ? normalizeTaskTextForMatch(entry.taskText, entry.module) : entry.taskText.toLowerCase();
+          return n1 === n2;
+        })
       );
       if (foundWk) {
         entry.weekLabel = normalizeWeekLabelOneLine(foundWk.weekLabel);
@@ -1079,11 +1234,13 @@ async function handleSaveUploadedDocs() {
       if (isCurrentActionCancelled()) break;
       const item = pendingUploadQueue[i];
       const cleanWeek = normalizeWeekLabelOneLine(item.weekLabel);
-      const cleanTask = stripModuleBracketsFromText(item.taskText ? item.taskText : '', item.module);
+      const cleanTask = (typeof stripModuleBracketsFromText === 'function')
+        ? stripModuleBracketsFromText(item.taskText || '', item.module)
+        : (item.taskText || '');
       const nextOrd = getNextSortOrderInScope(item.module, cleanWeek, cleanTask);
       const fallbackBaseName = item.fileName.replace(/\.[^/.]+$/, '').trim() || 'Dokument';
 
-      let finalTitle = (item.title ? item.title : '').trim();
+      let finalTitle = (item.title || '').trim();
       if (!finalTitle && topCustomTitle) {
         finalTitle = pendingUploadQueue.length > 1 ? `${topCustomTitle} (${i + 1})` : topCustomTitle;
       }
@@ -1094,10 +1251,13 @@ async function handleSaveUploadedDocs() {
       const newDoc = {
         id: `doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         module: item.module,
+        moduleShort: item.module,
         category: item.category,
         weekLabel: cleanWeek,
         taskText: cleanTask,
-        taskHash: cleanTask ? computeTaskHash(item.module, cleanWeek, cleanTask) : '',
+        taskHash: (cleanTask && typeof computeTaskHash === 'function')
+          ? computeTaskHash(item.module, cleanWeek, cleanTask)
+          : '',
         title: finalTitle,
         fileName: item.fileName,
         mimeType: inferMimeTypeFromFileName(item.fileName, item.mimeType),
@@ -1119,7 +1279,7 @@ async function handleSaveUploadedDocs() {
     if (customTitleInp) customTitleInp.value = '';
 
     closeModal('uploadDocModal');
-    await refreshDocsCache();
+    await sanitizeAndDeduplicateDocsSilent();
     saveState();
     if (typeof renderAll === 'function') renderAll();
 
@@ -1208,7 +1368,7 @@ function openEditDocModal(docId, event) {
   modSel.innerHTML = (appState?.modules || []).map(m =>
     `<option value="${escapeAttr(m.shortName)}">${escapeHtml(m.shortName)} – ${escapeHtml(m.fullName)}</option>`
   ).join('');
-  modSel.value = doc.module ? doc.module : appState.modules[0].shortName;
+  modSel.value = getEffectiveDocModule(doc) || appState.modules[0].shortName;
 
   const catSel = document.getElementById('editDocCategorySelect');
   catSel.innerHTML = DOC_CATEGORIES.map(c =>
@@ -1217,7 +1377,7 @@ function openEditDocModal(docId, event) {
   catSel.value = DOC_CATEGORIES.some(c => c.value === doc.category) ? doc.category : 'Vorlesung';
 
   const wkSel = document.getElementById('editDocWeekSelect');
-  const normDocWk = normalizeWeekLabelOneLine(doc.weekLabel);
+  const normDocWk = getEffectiveDocWeekLabel(doc);
   wkSel.innerHTML = `<option value="">📌 Allgemein (ohne Wochenbezug)</option>` +
     (appState?.weeks || []).map(w => {
       const one = normalizeWeekLabelOneLine(w.weekLabel);
@@ -1226,7 +1386,10 @@ function openEditDocModal(docId, event) {
   wkSel.value = normDocWk;
 
   const taskSel = document.getElementById('editDocTaskSelect');
-  taskSel.innerHTML = buildTasksOptionsForModAndWeek(modSel.value, normDocWk, stripModuleBracketsFromText(doc.taskText ? doc.taskText : '', modSel.value));
+  const cleanTask = (typeof stripModuleBracketsFromText === 'function')
+    ? stripModuleBracketsFromText(doc.taskText || '', modSel.value)
+    : (doc.taskText || '');
+  taskSel.innerHTML = buildTasksOptionsForModAndWeek(modSel.value, normDocWk, cleanTask);
 
   openModal('editDocModal');
 }
@@ -1248,21 +1411,32 @@ async function saveEditedDoc() {
   if (!doc) return;
 
   const newTitle = (document.getElementById('editDocTitleInput')?.value || '').trim();
-  const newMod = document.getElementById('editDocModuleSelect')?.value || doc.module;
+  const newMod = document.getElementById('editDocModuleSelect')?.value || getEffectiveDocModule(doc);
   const newCat = document.getElementById('editDocCategorySelect')?.value || doc.category;
   const newWeek = normalizeWeekLabelOneLine(document.getElementById('editDocWeekSelect')?.value || '');
-  const newTask = stripModuleBracketsFromText(document.getElementById('editDocTaskSelect')?.value || '', newMod);
+  const newTask = (typeof stripModuleBracketsFromText === 'function')
+    ? stripModuleBracketsFromText(document.getElementById('editDocTaskSelect')?.value || '', newMod)
+    : (document.getElementById('editDocTaskSelect')?.value || '');
 
-  const scopeChanged =
-    doc.module !== newMod ||
-    normalizeWeekLabelOneLine(doc.weekLabel) !== newWeek ||
-    normalizeTaskTextForMatch(doc.taskText ? doc.taskText : '', doc.module) !== normalizeTaskTextForMatch(newTask, newMod);
+  const oldMod = getEffectiveDocModule(doc);
+  const oldWk = getEffectiveDocWeekLabel(doc);
+  const oldTaskNorm = (typeof normalizeTaskTextForMatch === 'function')
+    ? normalizeTaskTextForMatch(doc.taskText || '', oldMod)
+    : String(doc.taskText || '').trim().toLowerCase();
+  const newTaskNorm = (typeof normalizeTaskTextForMatch === 'function')
+    ? normalizeTaskTextForMatch(newTask, newMod)
+    : newTask.trim().toLowerCase();
+
+  const scopeChanged = oldMod !== newMod || oldWk !== newWeek || oldTaskNorm !== newTaskNorm;
 
   doc.module = newMod;
+  doc.moduleShort = newMod;
   doc.category = newCat;
   doc.weekLabel = newWeek;
   doc.taskText = newTask;
-  doc.taskHash = newTask ? computeTaskHash(newMod, newWeek, newTask) : '';
+  doc.taskHash = (newTask && typeof computeTaskHash === 'function')
+    ? computeTaskHash(newMod, newWeek, newTask)
+    : '';
   doc.title = newTitle ? newTitle : (doc.fileName ? doc.fileName.replace(/\.[^/.]+$/, '') : 'Dokument');
   if (scopeChanged) {
     doc.sortOrder = getNextSortOrderInScope(newMod, newWeek, newTask);
@@ -1272,7 +1446,7 @@ async function saveEditedDoc() {
   doc.updatedAt = Date.now();
 
   await putDocRecordInDB(doc);
-  await refreshDocsCache();
+  await sanitizeAndDeduplicateDocsSilent();
   saveState();
   closeModal('editDocModal');
   if (typeof renderAll === 'function') renderAll();
@@ -1344,9 +1518,10 @@ async function previewModuleDoc(docId) {
   const dlBtn = document.getElementById('docPreviewDownloadBtn');
   const newTabBtn = document.getElementById('docPreviewNewTabBtn');
   let editBtn = document.getElementById('docPreviewEditBtn');
+  const effMod = getEffectiveDocModule(doc);
 
   if (titleEl) {
-    titleEl.textContent = `📄 ${doc.title ? doc.title : doc.fileName} (${doc.module} – ${doc.category ? doc.category : 'Vorlesung'})`;
+    titleEl.textContent = `📄 ${doc.title ? doc.title : doc.fileName} (${effMod} – ${doc.category ? doc.category : 'Vorlesung'})`;
   }
 
   if (bodyEl) {
@@ -1509,7 +1684,6 @@ async function deleteModuleDoc(docId) {
   const doc = cachedDocsList.find(d => d.id === docId);
   if (!doc) return;
 
-  // Zuerst in den Gelöscht-Speicher (Papierkorb) verschieben statt sofort endgültig zu löschen
   if (typeof ensureTrashArrays === 'function') ensureTrashArrays();
   if (!window.appState) return;
   if (!Array.isArray(appState.deletedDocsHistory)) appState.deletedDocsHistory = [];
