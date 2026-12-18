@@ -309,7 +309,6 @@ function rollOverUnfinishedTasksToCurrentWeek(targetWeekIdx = null) {
     if (unfinished.length > 0) {
       prevWeek.cells[sName] = remainingPrev;
 
-      // In umgekehrter Reihenfolge vorne einfügen, damit ursprüngliche Reihenfolge oben erhalten bleibt
       for (let i = unfinished.length - 1; i >= 0; i--) {
         const uItem = unfinished[i];
         const normU = normalizeTaskTextForMatch(uItem.text, sName);

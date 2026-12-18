@@ -584,6 +584,7 @@ body {
   gap: 10px;
   cursor: pointer;
   transition: background 0.15s;
+  min-height: 40px;
 }
 .drawer-item:hover {
   background: var(--primary-light);
@@ -866,7 +867,7 @@ header {
 }
 
 /* =========================================================
-   6. CONTAINER, STATUS STRIP, POMODORO-RING, DIGITALUHR & WOCHENKREIS
+   6. CONTAINER, STATUS STRIP, GROSSER POMODORO-RING, DIGITALUHR & WOCHENKREIS
    ========================================================= */
 .container {
   max-width: 1440px;
@@ -1223,7 +1224,7 @@ header {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   width: 100%;
 }
 @media (max-width: 1180px) {
@@ -1323,7 +1324,7 @@ header {
 }
 
 /* =========================================================
-   7. EINHEITLICHER ANSICHTSAUSWAHLBALKEN (TOOLBAR & TABS)
+   7. KONSTANTE ANSICHTSAUSWAHLLEISTE (TOOLBAR & TABS)
    ========================================================= */
 .toolbar {
   display: flex;
@@ -1333,6 +1334,7 @@ header {
   gap: 12px;
   margin-bottom: 16px;
   min-height: 48px;
+  align-content: center;
 }
 .tabs {
   display: flex;
@@ -1371,6 +1373,11 @@ header {
   flex-wrap: wrap;
   max-width: 100%;
   min-height: 42px;
+}
+.filter-controls.hidden-keep-height {
+  display: flex !important;
+  visibility: hidden;
+  pointer-events: none;
 }
 .input-search,
 .select-box {
@@ -1615,6 +1622,7 @@ td.completed-cell {
   align-items: center;
   gap: 3px;
   transition: all 0.15s;
+  min-height: 26px;
 }
 .task-timer-btn:hover,
 .task-timer-btn.active {
@@ -1647,8 +1655,8 @@ td.completed-cell {
   background: transparent;
   border: 1px solid transparent;
   color: var(--text-muted);
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 6px;
   font-size: 1rem;
   font-weight: 800;
@@ -1735,6 +1743,7 @@ td.menu-open-cell {
   transition: background 0.12s;
   white-space: nowrap;
   touch-action: manipulation;
+  min-height: 34px;
 }
 .task-menu-item:hover {
   background: var(--primary-light);
@@ -1904,11 +1913,12 @@ td.menu-open-cell {
   border: 1px dashed var(--primary-border);
   color: var(--text-muted);
   width: 100%;
-  padding: 4px;
+  padding: 5px;
   font-size: 0.75rem;
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s;
+  min-height: 30px;
 }
 .add-task-btn:hover {
   background: var(--card-bg);

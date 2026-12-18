@@ -177,6 +177,9 @@ function updateLiveClockDisplay() {
 }
 
 function updateLiveTrackingBanner() {
+  if (typeof updateStickyHeaderOffset === 'function') {
+    updateStickyHeaderOffset();
+  }
   const bar = document.getElementById('liveTrackingStickyBar');
   const statusEl = document.getElementById('liveTrackingStatusText');
   const taskEl = document.getElementById('liveTrackingTaskName');
@@ -731,7 +734,6 @@ function renderTimeStudioView() {
     const baseColor = getModuleBaseColor(mIdx);
     const entries = [];
 
-    // 1. Reguläre Aufgaben der gewählten Woche
     const weekItems = week.cells?.[mod.shortName] || [];
     weekItems.forEach((item, idx) => {
       totalTasks++;
@@ -751,7 +753,6 @@ function renderTimeStudioView() {
       });
     });
 
-    // 2. Aufgaben aus anderen/späteren Wochen, die bereits angefangen wurden oder Zeit erfasst haben
     appState.weeks.forEach((otherWeek, oIdx) => {
       if (oIdx === selIdx) return;
       const otherItems = otherWeek.cells?.[mod.shortName] || [];
@@ -795,7 +796,6 @@ function renderTimeStudioView() {
 
   const weekOneLine = week.weekLabel.replace(/\n/g, ' ');
 
-  // 1. Kreisübersicht der gesamten Woche (links): richtet sich nach gebrauchter Zeit
   const ringCard = document.getElementById('timeStudioWeekRingCard');
   if (ringCard) {
     const timeSegments = [];
@@ -871,7 +871,6 @@ function renderTimeStudioView() {
   const totalBadge = document.getElementById('totalWeekTimeBadge');
   if (totalBadge) totalBadge.textContent = `Gesamt: ${formatDurationHM(totalWeekSec)}`;
 
-  // 2. Zeitverhältnisse der Aufgaben innerhalb der Module (rechts)
   const taskRatioEl = document.getElementById('taskTimeRatioContainer');
   if (taskRatioEl) {
     const blocksHtml = moduleBreakdown.map(m => {
@@ -911,7 +910,6 @@ function renderTimeStudioView() {
     taskRatioEl.innerHTML = blocksHtml || `<p style="color:var(--text-muted); font-size:0.84rem;">Keine Aufgaben vorhanden.</p>`;
   }
 
-  // 3. Aufgaben der momentanen / ausgewählten Woche (inkl. zu früh angefangener & angehängter Dateien)
   const tasksHeading = document.getElementById('timeStudioTasksHeading');
   const tasksCountBadge = document.getElementById('timeStudioTasksCountBadge');
   const tasksContainer = document.getElementById('timeStudioTasksContainer');
@@ -988,7 +986,7 @@ function renderTimeStudioView() {
 }
 
 /* =========================================================
-   1. TAB-WECHSEL & DIREKTE SPEICHER-WEITERLEITUNG
+   1. TAB-WECHSEL & KONSTANTE TOOLBAR-HÖHE
    ========================================================= */
 function switchTab(tabName) {
   currentTab = tabName;
@@ -1000,7 +998,13 @@ function switchTab(tabName) {
   document.getElementById('viewFocus')?.classList.toggle('hidden', tabName !== 'focus');
   document.getElementById('viewDocs')?.classList.toggle('hidden', !isDocsView);
   document.getElementById('viewEmail')?.classList.toggle('hidden', tabName !== 'email');
-  document.getElementById('tableFilters')?.classList.toggle('hidden', tabName !== 'table');
+
+  const filtersEl = document.getElementById('tableFilters');
+  if (filtersEl) {
+    filtersEl.classList.remove('hidden');
+    filtersEl.classList.toggle('hidden-keep-height', tabName !== 'table');
+  }
+
   document.getElementById('dashboardCards')?.classList.toggle('hidden', isDocsView || isTimeView);
   document.getElementById('topIntegrationStrip')?.classList.toggle('hidden', isDocsView);
   document.getElementById('pomodoroTimerBar')?.classList.toggle('hidden', isDocsView || isTimeView);
