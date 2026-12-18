@@ -1291,15 +1291,15 @@ function renderTable(stats) {
         const dropAttrs = `ondragover="handleCellDragOver(event)" ondragleave="handleCellDragLeave(event)" ondrop="handleCellDrop(event, ${wIdx}, '${escapeAttr(mod.shortName)}')"`;
         const shownDocIds = new Set();
 
-        const remainingDocs = typeof getRemainingWeekDocs === 'function'
-          ? getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds)
-          : [];
-        const remainingDocsHtml = typeof renderUnassignedWeekDocsHtml === 'function'
-          ? renderUnassignedWeekDocsHtml(remainingDocs)
-          : '';
-        if (remainingDocs.length > 0) rowHasMatch = true;
-
         if (filteredItems.length === 0) {
+          const remainingDocs = typeof getRemainingWeekDocs === 'function'
+            ? getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds)
+            : [];
+          const remainingDocsHtml = typeof renderUnassignedWeekDocsHtml === 'function'
+            ? renderUnassignedWeekDocsHtml(remainingDocs)
+            : '';
+          if (remainingDocs.length > 0) rowHasMatch = true;
+
           cellsHtml += `
             <td class="${cellClass}" data-module="${escapeAttr(mod.shortName)}" ${dropAttrs}>
               <span class="empty-dash">–</span>
@@ -1368,6 +1368,14 @@ function renderTable(stats) {
               </li>
             `;
           }).join('');
+
+          const remainingDocs = typeof getRemainingWeekDocs === 'function'
+            ? getRemainingWeekDocs(wIdx, mod.shortName, shownDocIds)
+            : [];
+          const remainingDocsHtml = typeof renderUnassignedWeekDocsHtml === 'function'
+            ? renderUnassignedWeekDocsHtml(remainingDocs)
+            : '';
+          if (remainingDocs.length > 0) rowHasMatch = true;
 
           cellsHtml += `
             <td class="${cellClass}" data-module="${escapeAttr(mod.shortName)}" ${dropAttrs}>
