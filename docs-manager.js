@@ -1701,3 +1701,4 @@ async function deleteModuleDoc(docId) {
   showToast('🗑️ Dokument in den Gelöscht-Speicher verschoben.');
   if (typeof scheduleAutoDriveSync === 'function') scheduleAutoDriveSync();
 }
+// Fix v2
