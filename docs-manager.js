@@ -1,6 +1,7 @@
 /* =========================================================
    UNTERPROGRAMM 5: DOKUMENTENSPEICHER, SELBSTHEILENDE VORSCHAU,
-   EIGENE NAMENSVERGABE BEIM UPLOAD & SORTIERUNG (docs-manager.js)
+   EIGENE NAMENSVERGABE BEIM UPLOAD, PAPIERKORB & SORTIERUNG
+   (docs-manager.js)
    ========================================================= */
 var draggedDocId = null;
 var draggedDocFolderGroup = null;
@@ -14,7 +15,7 @@ var lastDraggedDocIdForClickFallback = null;
 var docDropOccurred = false;
 
 /* =========================================================
-   1. DOKUMENT-MENÜS (⋯) SCHLIESSEN & UMSCHALTEN
+1. DOKUMENT-MENÜS (⋯) SCHLIESSEN & UMSCHALTEN
    ========================================================= */
 function closeAllDocActionMenus() {
   document.querySelectorAll('.doc-dropdown-menu.open').forEach(el => el.classList.remove('open'));
@@ -45,7 +46,7 @@ function toggleDocActionMenu(event, menuId) {
 }
 
 /* =========================================================
-   2. FEHLERTOLERANTE AUFGABEN- & WOCHEN-ZUORDNUNG
+2. FEHLERTOLERANTE AUFGABEN- & WOCHEN-ZUORDNUNG
    ========================================================= */
 function normalizeWeekLabelOneLine(lbl) {
   return String(lbl ? lbl : '').replace(/\n/g, ' ').trim();
@@ -133,7 +134,7 @@ function getGeneralModuleDocs(shortName) {
 }
 
 /* =========================================================
-   3. ANGEHÄNGTE DATEIEN BEIM BEWEGEN EINER AUFGABE MITNEHMEN
+3. ANGEHÄNGTE DATEIEN BEIM BEWEGEN EINER AUFGABE MITNEHMEN
    ========================================================= */
 async function moveAttachedDocsWithTask(oldWeekIdx, oldMod, oldTaskText, newWeekIdx, newMod, newTaskText) {
   const oldWeek = (appState && appState.weeks) ? appState.weeks[oldWeekIdx] : null;
@@ -173,7 +174,7 @@ async function moveAttachedDocsWithTask(oldWeekIdx, oldMod, oldTaskText, newWeek
 }
 
 /* =========================================================
-   4. REIHENFOLGE VON DOKUMENTEN ÄNDERN
+4. REIHENFOLGE VON DOKUMENTEN ÄNDERN
    ========================================================= */
 function getPeerDocsInSameScope(doc) {
   if (!doc) return [];
@@ -288,7 +289,7 @@ async function handleDocChipDropOnChip(event, targetDocId) {
 }
 
 /* =========================================================
-   5. KOMPAKTE DOKUMENT-CHIPS MIT DIREKTER KLICK-VORSCHAU & ⋯-MENÜ
+5. KOMPAKTE DOKUMENT-CHIPS MIT DIREKTER KLICK-VORSCHAU & ⋯-MENÜ
    ========================================================= */
 function buildSingleDocChipHtml(doc, contextKey = 'chip') {
   const catMeta = getCategoryMeta(doc.category);
@@ -395,7 +396,7 @@ function renderGeneralModuleDocsCellHtml(shortName) {
 }
 
 /* =========================================================
-   6. DRAG & DROP INKL. KLICK-ERKENNUNG BEI MINI-MAUSBEWEGUNG
+6. DRAG & DROP INKL. KLICK-ERKENNUNG BEI MINI-MAUSBEWEGUNG
    ========================================================= */
 function handleDocDragStart(event, docId) {
   event.stopPropagation();
@@ -594,7 +595,7 @@ async function sanitizeAndDeduplicateDocsSilent() {
 }
 
 /* =========================================================
-   7. TAB 3: MODUL-DOKUMENTENSPEICHER RENDERN
+7. TAB 3: MODUL-DOKUMENTENSPEICHER RENDERN
    ========================================================= */
 function renderModuleDocsView() {
   const grid = document.getElementById('moduleDocsGrid');
@@ -730,7 +731,7 @@ function renderModuleDocsView() {
 }
 
 /* =========================================================
-   8. UPLOAD-DIALOG MIT SELBSTHEILENDEM NAMENSFELD BEI KATEGORIE
+8. UPLOAD-DIALOG MIT SELBSTHEILENDEM NAMENSFELD BEI KATEGORIE
    ========================================================= */
 function ensureCustomTitleFieldInUploadModal() {
   if (document.getElementById('docCustomTitleInput')) return;
@@ -1133,7 +1134,7 @@ async function handleSaveUploadedDocs() {
 }
 
 /* =========================================================
-   9. BEARBEITEN VON NAME, KATEGORIE, MODUL, WOCHE & AUFGABE (editDocModal)
+9. BEARBEITEN VON NAME, KATEGORIE, MODUL, WOCHE & AUFGABE (editDocModal)
    ========================================================= */
 function ensureEditDocModalExists() {
   if (document.getElementById('editDocModal')) return;
@@ -1289,7 +1290,7 @@ async function deleteDocFromEditModal() {
 }
 
 /* =========================================================
-   10. SELBSTHEILENDE DOKUMENT-VORSCHAU
+10. SELBSTHEILENDE DOKUMENT-VORSCHAU
        (ERZEUGT DAS VORSCHAU-MODAL AUTOMATISCH, FALLS ES IM HTML FEHLT!)
    ========================================================= */
 function ensurePreviewDocModalExists() {
@@ -1507,12 +1508,22 @@ async function downloadModuleDoc(docId) {
 async function deleteModuleDoc(docId) {
   const doc = cachedDocsList.find(d => d.id === docId);
   if (!doc) return;
-  const driveId = doc.driveFileId;
-  await deleteDocRecordFromDB(docId, true);
-  if (typeof renderAll === 'function') renderAll();
-  showToast('🗑️ Dokument dauerhaft gelöscht.');
-  if (driveId && typeof isGoogleConnected === 'function' && isGoogleConnected() && typeof deleteDocFromGoogleDrive === 'function') {
-    await deleteDocFromGoogleDrive(driveId);
+
+  // Zuerst in den Gelöscht-Speicher (Papierkorb) verschieben statt sofort endgültig zu löschen
+  if (typeof ensureTrashArrays === 'function') ensureTrashArrays();
+  if (!window.appState) return;
+  if (!Array.isArray(appState.deletedDocsHistory)) appState.deletedDocsHistory = [];
+
+  const trashCopy = { ...doc, deletedAt: new Date().toISOString() };
+  if (!appState.deletedDocsHistory.some(d => d && d.id === trashCopy.id)) {
+    appState.deletedDocsHistory.unshift(trashCopy);
   }
+
+  await deleteDocRecordFromDB(docId, false);
+  await refreshDocsCache();
+  saveState();
+  if (typeof renderAll === 'function') renderAll();
+  if (typeof renderTrashModalContent === 'function') renderTrashModalContent();
+  showToast('🗑️ Dokument in den Gelöscht-Speicher verschoben.');
   if (typeof scheduleAutoDriveSync === 'function') scheduleAutoDriveSync();
 }

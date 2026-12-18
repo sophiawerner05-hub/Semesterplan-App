@@ -1,7 +1,7 @@
 /* =========================================================
    UNTERPROGRAMM 7: GOOGLE DRIVE DOKUMENTEN- & SNAPSHOT-SYNC
-   INKL. UTF-8-BYTE-SCHUTZ, TASK-HASH, LÖSCH-SPERREN & SNAPSHOT-MERGE
-   (drive-sync.js)
+   INKL. UTF-8-BYTE-SCHUTZ, TASK-HASH, LÖSCH-SPERREN,
+   PAPIERKORB-HISTORY & SNAPSHOT-MERGE (drive-sync.js)
    ========================================================= */
 var DRIVE_SYNC_FOLDER_NAME = 'Semesterplan_App_Sync';
 var DRIVE_STATE_SNAPSHOT_PREFIX = 'semesterplan_sync_snapshot';
@@ -230,8 +230,26 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
       }
     }
 
+    if (Array.isArray(snap.deletedDocsHistory)) {
+      if (!Array.isArray(appState.deletedDocsHistory)) appState.deletedDocsHistory = [];
+      for (const dHist of snap.deletedDocsHistory) {
+        if (!dHist || !dHist.id) continue;
+        if (!appState.deletedDocsHistory.some(existing => existing && existing.id === dHist.id)) {
+          appState.deletedDocsHistory.push(dHist);
+          anyStateChanged = true;
+        }
+      }
+    }
+
+    const trashedDocIds = new Set(
+      (Array.isArray(appState.deletedDocsHistory) ? appState.deletedDocsHistory : [])
+        .map(d => d && d.id)
+        .filter(Boolean)
+    );
+
     if (snap.deletedDocIds && typeof snap.deletedDocIds === 'object') {
       for (const [docId, ts] of Object.entries(snap.deletedDocIds)) {
+        if (trashedDocIds.has(docId)) continue;
         if (!appState.deletedDocIds[docId]) {
           appState.deletedDocIds[docId] = ts;
           anyStateChanged = true;
@@ -289,7 +307,7 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
 
     if (Array.isArray(snap.docAssignments)) {
       for (const sa of snap.docAssignments) {
-        if (!sa || !sa.id || (appState.deletedDocIds && appState.deletedDocIds[sa.id])) continue;
+        if (!sa || !sa.id || trashedDocIds.has(sa.id) || (appState.deletedDocIds && appState.deletedDocIds[sa.id])) continue;
         const localDoc = cachedDocsList.find(d =>
           d.id === sa.id ||
           (sa.driveFileId && d.driveFileId === sa.driveFileId)
@@ -315,6 +333,10 @@ async function pullAndMergeLatestDriveSnapshot(existingDriveFiles) {
       }
     }
 
+    if (typeof deduplicateModuleDocs === 'function') {
+      if (deduplicateModuleDocs() > 0) anyStateChanged = true;
+    }
+
     if (anyStateChanged) {
       saveState();
     }
@@ -338,6 +360,7 @@ async function saveSyncSnapshotOverwriteOldest(folderId, existingDriveFiles) {
     weeks: appState.weeks,
     deletedTaskTombstones: appState.deletedTaskTombstones ? appState.deletedTaskTombstones : {},
     deletedTasksHistory: appState.deletedTasksHistory ? appState.deletedTasksHistory : [],
+    deletedDocsHistory: appState.deletedDocsHistory ? appState.deletedDocsHistory : [],
     deletedDocIds: appState.deletedDocIds ? appState.deletedDocIds : {},
     docAssignments: cachedDocsList.map(d => ({
       id: d.id,

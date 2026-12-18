@@ -74,7 +74,7 @@
           <span>➕</span> <span>Neue Aufgabe anlegen</span>
         </button>
         <button class="drawer-item" onclick="closeSideDrawer(); openDeletedTasksModal();">
-          <span>♻️</span> <span>Gelöschte Aufgaben wiederherstellen</span>
+          <span>♻️</span> <span>Gelöschte Aufgaben &amp; Dateien</span>
         </button>
         <button class="drawer-item" onclick="closeSideDrawer(); openUploadDocModal();">
           <span>📤</span> <span>Dokumente hochladen (Drag &amp; Drop)</span>
@@ -141,7 +141,7 @@
           </select>
 
           <button class="btn btn-header" onclick="openTaskModal()" title="Neue Aufgabe anlegen">➕ Neue Aufgabe</button>
-          <button class="btn btn-header" onclick="openDeletedTasksModal()" title="Gelöschte Aufgaben anzeigen &amp; wiederherstellen">♻️ Gelöschte</button>
+          <button class="btn btn-header" onclick="openDeletedTasksModal()" title="Gelöschte Aufgaben &amp; Dateien anzeigen, wiederherstellen oder endgültig leeren">♻️ Gelöschte</button>
           <button class="btn btn-header" onclick="openUploadDocModal()" title="Dokumente hochladen">📁 + Dokument</button>
 
           <div class="google-btn-group">
@@ -293,6 +293,7 @@
               <button type="button" class="btn btn-outline btn-xl" style="flex:1;" id="studioStartStopwatchBtn" onclick="startSelectedTaskStopwatch()">⏱️ Nur Zeiterfassung</button>
               <button type="button" class="btn btn-outline btn-xl" id="studioPomoPauseBtn" onclick="pausePomodoroTimer(true)">⏸️ Pause</button>
               <button type="button" class="btn btn-outline btn-xl" onclick="resetPomodoroTimer()">↺ Reset</button>
+              <span id="timeStudioFinishTaskBtnWrap"></span>
             </div>
 
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -653,14 +654,14 @@
   <div class="modal-backdrop" id="deletedTasksModal">
     <div class="modal modal-large">
       <div class="modal-header">
-        <h3>♻️ Gelöschte Aufgaben wiederherstellen</h3>
+        <h3>♻️ Gelöschte Aufgaben &amp; Dateien</h3>
         <button class="modal-close" onclick="closeModal('deletedTasksModal')">&times;</button>
       </div>
       <div class="modal-body">
         <p class="modal-hint">
-          Gelöschte Aufgaben bleiben dauerhaft gelöscht, bis du sie hier gezielt wiederherstellst.
+          Gelöschte Aufgaben und Dateien bleiben hier im Gelöscht-Speicher, bis du sie wiederherstellst oder den gesamten Gelöscht-Speicher endgültig leerst.
         </p>
-        <div id="deletedTasksList" style="display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow-y:auto;"></div>
+        <div id="deletedItemsContainer" style="display:flex; flex-direction:column; gap:8px; max-height:55vh; overflow-y:auto;"></div>
       </div>
       <div class="modal-footer">
         <button class="btn btn-primary" onclick="closeModal('deletedTasksModal')">Schließen</button>

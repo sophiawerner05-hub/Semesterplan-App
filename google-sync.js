@@ -1,7 +1,7 @@
 /* =========================================================
    UNTERPROGRAMM 8: DIREKTE GOOGLE REST-API SYNCHRONISATION
-   INKL. EINHEITLICHEM SYNC, LÖSCH-GEDÄCHTNIS & AKTUELLEM E-MAIL-ABGLEICH
-   (google-sync.js)
+   INKL. EINHEITLICHEM SYNC, LÖSCH-GEDÄCHTNIS, PAPIERKORB-SCHUTZ
+   & AKTUELLEM E-MAIL-ABGLEICH (google-sync.js)
    ========================================================= */
 var DEFAULT_GOOGLE_CLIENT_ID = '420474206009-2n88gvthkgdj84o34416a6j75dbul650.apps.googleusercontent.com';
 var TOKEN_STORAGE_KEY = 'semesterplan_google_access_token';
@@ -123,17 +123,27 @@ async function triggerUnifiedSync(silent = false) {
     if (!silent) connectGoogleLive();
     return;
   }
+  if (typeof deduplicateModuleDocs === 'function') {
+    deduplicateModuleDocs();
+  }
   if (typeof syncDocumentsWithGoogleDrive === 'function' && !isCurrentActionCancelled()) {
     await syncDocumentsWithGoogleDrive(silent);
   }
   if (typeof syncWithGoogleTasksAPI === 'function' && !isCurrentActionCancelled()) {
     await syncWithGoogleTasksAPI(silent);
   }
+  if (typeof deduplicateModuleDocs === 'function') {
+    deduplicateModuleDocs();
+  }
 }
 
 function handleGooglePrimaryClick() {
   if (isGoogleConnected()) {
-    syncAndClean();
+    if (typeof syncAndClean === 'function') {
+      syncAndClean();
+    } else {
+      triggerUnifiedSync(false);
+    }
   } else {
     connectGoogleLive();
   }
@@ -478,7 +488,9 @@ async function syncWithGoogleTasksAPI(silent = false) {
       appState.deletedGoogleEventIds = [];
     }
 
-    purgeTombstonedTasksFromState(appState);
+    if (typeof purgeTombstonedTasksFromState === 'function') {
+      purgeTombstonedTasksFromState(appState);
+    }
 
     let importedFromGoogleCount = 0;
     let statusChangedFromGoogleCount = 0;
@@ -526,11 +538,13 @@ async function syncWithGoogleTasksAPI(silent = false) {
         if (week.googleParentTaskIds) delete week.googleParentTaskIds[listId];
         const items = week.cells[shortName] ? week.cells[shortName] : [];
         week.cells[shortName] = items.filter(item => {
-          if (isTaskTombstoned(shortName, week.id, item.text)) {
+          if (typeof isTaskTombstoned === 'function' && isTaskTombstoned(shortName, week.id, item.text)) {
             return false;
           }
           if (item.googleTaskId && deletedTaskIds.has(item.googleTaskId)) {
-            registerTaskTombstone(shortName, week.id, item.text);
+            if (typeof registerTaskTombstone === 'function') {
+              registerTaskTombstone(shortName, week.id, item.text);
+            }
             return false;
           }
           return true;
@@ -643,7 +657,7 @@ async function syncWithGoogleTasksAPI(silent = false) {
         }
 
         const targetWeek = appState.weeks[targetWeekIdx];
-        if (isTaskTombstoned(shortName, targetWeek.id, cleanTaskText)) {
+        if (typeof isTaskTombstoned === 'function' && isTaskTombstoned(shortName, targetWeek.id, cleanTaskText)) {
           try {
             await googleApiFetch(`https://tasks.googleapis.com/tasks/v1/lists/${listId}/tasks/${gTask.id}`, {
               method: 'DELETE'
@@ -763,7 +777,7 @@ async function syncEventsFromGoogleCalendar() {
       const cleanTitle = extractCleanTaskDescription(matchedMod, rawSummary);
       if (!cleanTitle) continue;
       const targetWeek = appState.weeks[weekIdx];
-      if (isTaskTombstoned(matchedMod, targetWeek.id, cleanTitle)) {
+      if (typeof isTaskTombstoned === 'function' && isTaskTombstoned(matchedMod, targetWeek.id, cleanTitle)) {
         if ((ev.description ? ev.description : '').includes('Semesterplan-Aufgabe')) {
           await deleteSingleCalendarEventFromGoogle(ev.id);
         }
