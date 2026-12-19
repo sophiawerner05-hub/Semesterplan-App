@@ -12,6 +12,10 @@ var activeTaskTimer = null; // { weekIdx, shortName, itemIdx, startedAt }
 var taskTimerTickerId = null;
 var trackingMode = 'none'; // 'none' | 'pomodoro' | 'stopwatch' | 'custom_timer'
 
+var lastDayArrowClickTime = 0;
+var lastDayArrowClickDir = 0;
+var dayArrowSingleClickTimer = null;
+
 const POMODORO_PRESETS = {
   '25_5':  { label: '25 / 5 Min. (Klassisch)',   focusMin: 25, shortMin: 5,  longMin: 15 },
   '50_10': { label: '50 / 10 Min. (Deep Work)',  focusMin: 50, shortMin: 10, longMin: 20 },
@@ -120,6 +124,25 @@ async function initApp() {
   }
 }
 
+function scrollAppToTop() {
+  try {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  } catch (e) {
+    window.scrollTo(0, 0);
+  }
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  const mainEl = document.querySelector('main');
+  if (mainEl && typeof mainEl.scrollTop === 'number') {
+    mainEl.scrollTop = 0;
+  }
+  setTimeout(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, 60);
+}
+
 function ensureCheckboxAndTimeLayoutStyles() {
   if (document.getElementById('customTaskCheckboxAndTimeStyles')) return;
   const style = document.createElement('style');
@@ -159,6 +182,34 @@ function ensureCheckboxAndTimeLayoutStyles() {
       border-radius: 10px;
       background: var(--card-bg, #fff);
       margin-top: 12px;
+    }
+    .time-bar-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      flex-wrap: wrap;
+    }
+    .day-nav-arrows {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .day-nav-arrow-btn {
+      border: 1px solid var(--primary-border);
+      background: var(--primary-light, #fdf2f4);
+      color: var(--primary-dark);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      line-height: 1.2;
+    }
+    .day-nav-arrow-btn:hover {
+      background: var(--primary, #C66A7A);
+      color: #fff;
     }
     .vertical-bar-chart {
       display: flex;
@@ -695,6 +746,52 @@ function resetAllWeekTimes() {
 }
 
 /* =========================================================
+   TAG- & WOCHEN-NAVIGATION PER PFEIL (EINZELKLICK = 1 TAG, DOPPELKLICK = 1 WOCHE)
+   ========================================================= */
+function stepWeekByArrow(weekDelta, toastPrefix = 'Woche gewechselt') {
+  const select = document.getElementById('timeWeekSelect');
+  if (!select || !Array.isArray(appState?.weeks) || appState.weeks.length === 0) return;
+  const currentIdx = parseInt(select.value, 10) || 0;
+  const nextIdx = Math.max(0, Math.min(appState.weeks.length - 1, currentIdx + weekDelta));
+  if (nextIdx === currentIdx) {
+    showToast(weekDelta < 0 ? 'Bereits in der ersten Woche.' : 'Bereits in der letzten Woche.');
+    return;
+  }
+  select.value = String(nextIdx);
+  renderTimeStudioView();
+  const wkOneLine = appState.weeks[nextIdx].weekLabel.replace(/\n/g, ' ');
+  showToast(`${toastPrefix}: ${wkOneLine}`);
+}
+
+function handleDayNavArrowClick(direction, event) {
+  if (event) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+  const now = Date.now();
+  const isFastDoubleClick = (now - lastDayArrowClickTime) <= 320 && lastDayArrowClickDir === direction;
+  lastDayArrowClickTime = now;
+  lastDayArrowClickDir = direction;
+
+  if (dayArrowSingleClickTimer) {
+    clearTimeout(dayArrowSingleClickTimer);
+    dayArrowSingleClickTimer = null;
+  }
+
+  if (isFastDoubleClick) {
+    stepWeekByArrow(direction, direction < 0 ? '⏮️ 1 Woche zurück' : '⏭️ 1 Woche vor');
+    lastDayArrowClickTime = 0;
+    lastDayArrowClickDir = 0;
+    return;
+  }
+
+  dayArrowSingleClickTimer = setTimeout(() => {
+    stepWeekByArrow(direction, direction < 0 ? '◀ 1 Tag zurück' : '▶ 1 Tag vor');
+    dayArrowSingleClickTimer = null;
+  }, 220);
+}
+
+/* =========================================================
    VON POMODORO UNABHÄNGIGER TIMER & DOKUMENT-PANEL IM ZEITSTUDIO
    ========================================================= */
 function ensureCustomTimerStudioUI() {
@@ -1083,7 +1180,7 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
   }
   updatePomodoroUI();
   updateCustomTimerUI();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  scrollAppToTop();
 }
 
 function startSelectedTaskPomodoro() {
@@ -1509,6 +1606,7 @@ function renderTimeStudioView() {
           const val = m.typeTotals[tKey] || 0;
           if (val > 0) {
             timeSegments.push({
+              moduleName: m.shortName,
               label: `${m.shortName} · ${getTaskTypeNuanceLabel(tKey)}`,
               sec: val,
               color: getNuancedTaskColor(m.color, tKey)
@@ -1521,13 +1619,17 @@ function renderTimeStudioView() {
     let currentAngle = 0;
     let pathsHtml = '';
     if (totalWeekSec > 0 && timeSegments.length > 0) {
-      timeSegments.forEach(seg => {
+      timeSegments.forEach((seg, idx) => {
         const sweep = (seg.sec / totalWeekSec) * 360;
         const endAngle = currentAngle + sweep;
+        const nextSeg = timeSegments[(idx + 1) % timeSegments.length];
+        const isModuleBoundary = sweep < 359.9 && nextSeg && nextSeg.moduleName !== seg.moduleName;
+        const strokeAttr = isModuleBoundary ? ' stroke="#FFFFFF" stroke-width="1.8"' : '';
+
         if (sweep >= 359.9) {
           pathsHtml += `<circle cx="90" cy="90" r="71" fill="none" stroke="${seg.color}" stroke-width="24"></circle>`;
         } else {
-          pathsHtml += `<path d="${buildDonutArcPath(90, 90, 83, 59, currentAngle, endAngle)}" fill="${seg.color}" stroke="#FFFFFF" stroke-width="1.5"></path>`;
+          pathsHtml += `<path d="${buildDonutArcPath(90, 90, 83, 59, currentAngle, endAngle)}" fill="${seg.color}"${strokeAttr}></path>`;
         }
         currentAngle = endAngle;
       });
@@ -1575,8 +1677,14 @@ function renderTimeStudioView() {
       <div class="week-donut-total-label">⏱️ Gesamte Wochenzeit: ${formatDurationHM(totalWeekSec)}</div>
       <div class="week-type-nuance-legend">${legendHtml}</div>
       <div class="time-bar-card">
-        <div style="font-weight:800; color:var(--primary-dark); font-size:0.86rem; margin-bottom:4px;">
-          📅 Tagesaufteilung (${escapeHtml(weekOneLine)})
+        <div class="time-bar-header-row">
+          <span style="font-weight:800; color:var(--primary-dark); font-size:0.86rem;">
+            📅 Tagesaufteilung (${escapeHtml(weekOneLine)})
+          </span>
+          <div class="day-nav-arrows" title="1x Klick = 1 Tag (bzw. Nachbarwoche), schneller Doppelklick = 1 ganze Woche">
+            <button type="button" class="day-nav-arrow-btn" onclick="handleDayNavArrowClick(-1, event)" title="Klick: 1 Tag zurück · Doppelklick: 1 Woche zurück">◀</button>
+            <button type="button" class="day-nav-arrow-btn" onclick="handleDayNavArrowClick(1, event)" title="Klick: 1 Tag vor · Doppelklick: 1 Woche vor">▶</button>
+          </div>
         </div>
         ${buildVerticalStackedBarChartHtml(dayColumns, maxDaySec)}
       </div>
@@ -1775,7 +1883,7 @@ function switchTab(tabName) {
   updateStickyOffsets();
   renderAll();
   if (isDocsView || isTimeView) {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollAppToTop();
   }
 }
 
