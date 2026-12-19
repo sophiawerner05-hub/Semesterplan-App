@@ -1,8 +1,8 @@
 /* =========================================================
    UNTERPROGRAMM 6: HAUPTSTEUERUNG, DAUERHAFTES AUFGABEN-LÖSCHEN,
    WIEDERHERSTELLEN, ZEITERFASSUNG, POMODORO-FÜLLUHR,
-   UNABHÄNGIGER AUFGABEN-TIMER, WOCHENKREIS,
-   AUFGABEN-VERHÄLTNISSE & GERÄTE-VARIANTEN (app.js)
+   UNABHÄNGIGER AUFGABEN-TIMER (HINTERGRUND-SICHER),
+   WOCHENKREIS, AUFGABEN-VERHÄLTNISSE & GERÄTE-VARIANTEN (app.js)
    ========================================================= */
 var draggedTaskInfo = null;
 var searchDebounceTimer = null;
@@ -23,18 +23,21 @@ var pomodoroState = {
   presetKey: '25_5',
   remainingSec: 25 * 60,
   running: false,
+  lastTickAt: 0,
   intervalId: null,
   linkedTaskKey: '',
   cycleCount: 1
 };
 
 var customTimerState = {
-  active: false,       // true, sobald der unabhängige Timer aktiviert/laufend oder im Überzeit-Modus ist
+  active: false,       // true, sobald der unabhängige Timer aktiviert/laufend/pausiert oder im Überzeit-Modus ist
   running: false,      // true während des Countdowns
   expired: false,      // true, wenn Countdown 00:00 erreicht hat, Aufgabe aber weiterläuft
+  paused: false,       // true, wenn Benutzer auf Pause gedrückt hat (Zeiterfassung steht!)
   durationSec: 20 * 60,
   remainingSec: 20 * 60,
   overtimeSec: 0,
+  lastTickAt: 0,
   linkedTaskKey: '',   // optional: "${weekIdx}::${shortName}::${itemIdx}" oder ""
   intervalId: null
 };
@@ -82,6 +85,20 @@ async function initApp() {
       updateLiveTrackingBanner();
     });
 
+    // Wenn der Tab aus dem Hintergrund zurückkommt, sofort exakte Echtzeit synchronisieren
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        syncRunningTimersWithClock();
+        updateLiveClockDisplay();
+        updatePomodoroUI();
+        updateCustomTimerUI();
+        updateLiveTrackingBanner();
+        if (currentTab === 'time' || currentTab === 'table' || currentTab === 'focus') {
+          renderAll();
+        }
+      }
+    });
+
     document.addEventListener('click', (e) => {
       const themeContainer = document.getElementById('themeDropdownContainer');
       const themeMenu = document.getElementById('themeMenu');
@@ -117,6 +134,82 @@ function updateStickyOffsets() {
   if (toolbarEl) {
     const h = Math.max(46, Math.round(toolbarEl.getBoundingClientRect().height || 56));
     document.documentElement.style.setProperty('--toolbar-offset', `${h}px`);
+  }
+}
+
+/* =========================================================
+   ECHTZEIT-ABGLEICH FÜR HINTERGRUND-TABS
+   ========================================================= */
+function syncRunningTimersWithClock() {
+  const now = Date.now();
+
+  // 1. Eigener Timer (Countdown oder Überzeit)
+  if (customTimerState.active && !customTimerState.paused && (customTimerState.running || customTimerState.expired)) {
+    const deltaSec = Math.floor((now - (customTimerState.lastTickAt || now)) / 1000);
+    if (deltaSec >= 1) {
+      customTimerState.lastTickAt += deltaSec * 1000;
+
+      if (activeTaskTimer && trackingMode === 'custom_timer') {
+        const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
+        if (tItem) {
+          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + deltaSec;
+          markTaskStartedIfOpen(tItem);
+          activeTaskTimer.startedAt = now;
+        }
+      }
+
+      if (customTimerState.running) {
+        if (customTimerState.remainingSec > deltaSec) {
+          customTimerState.remainingSec -= deltaSec;
+        } else {
+          const overflow = deltaSec - customTimerState.remainingSec;
+          customTimerState.remainingSec = 0;
+          customTimerState.running = false;
+          customTimerState.expired = true;
+          customTimerState.overtimeSec = (customTimerState.overtimeSec || 0) + overflow;
+          if (activeTaskTimer) {
+            showToast('⏰ Timer abgelaufen – Zeiterfassung für die Aufgabe läuft weiter, bis du bestätigst!');
+          } else {
+            showToast('⏰ Eigener Timer ist abgelaufen!');
+          }
+        }
+      } else if (customTimerState.expired) {
+        customTimerState.overtimeSec = (customTimerState.overtimeSec || 0) + deltaSec;
+      }
+    }
+  }
+
+  // 2. Pomodoro-Timer
+  if (pomodoroState.running) {
+    const deltaSec = Math.floor((now - (pomodoroState.lastTickAt || now)) / 1000);
+    if (deltaSec >= 1) {
+      pomodoroState.lastTickAt += deltaSec * 1000;
+
+      if (pomodoroState.mode === 'focus' && activeTaskTimer && trackingMode === 'pomodoro') {
+        const appliedSec = Math.min(deltaSec, pomodoroState.remainingSec);
+        const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
+        if (tItem && appliedSec > 0) {
+          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + appliedSec;
+          markTaskStartedIfOpen(tItem);
+          activeTaskTimer.startedAt = now;
+        }
+      }
+
+      pomodoroState.remainingSec = Math.max(0, pomodoroState.remainingSec - deltaSec);
+      if (pomodoroState.remainingSec === 0) {
+        const finishedMode = pomodoroState.mode;
+        pausePomodoroTimer(false);
+        if (finishedMode === 'focus') {
+          pomodoroState.cycleCount += 1;
+          setPomodoroMode('shortBreak');
+          showToast(`Fokus-Runde fertig · Jetzt Zyklus #${pomodoroState.cycleCount} (Kurze Pause).`);
+        } else {
+          setPomodoroMode('focus');
+          showToast(`Pause vorbei · Bereit für Zyklus #${pomodoroState.cycleCount}.`);
+        }
+        saveState();
+      }
+    }
   }
 }
 
@@ -159,12 +252,15 @@ function cycleDevicePreviewMode() {
 }
 
 /* =========================================================
-   MODULFARBEN (JE FARBSCHEMA) & AUFGABENTYP-NUANCEN
+   MODULFARBEN (DEUTLICHERE UNTERSCHEIDUNG JE FARBSCHEMA) & NUANCEN
    ========================================================= */
 function getModuleBaseColor(modIndex) {
   const varName = `--mod-${(modIndex % 5) + 1}`;
-  const val = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
-  return val || '#C66A7A';
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || '#C66A7A';
+  // Zusätzliche Helligkeits-/Sättigungsspreizung, damit alle 5 Module im Kreis klar unterscheidbar bleiben
+  const shiftMap = [-24, 14, -40, 28, -8];
+  const shift = shiftMap[modIndex % shiftMap.length];
+  return adjustHexColor(raw, shift);
 }
 
 function classifyTaskType(taskText) {
@@ -195,9 +291,9 @@ function adjustHexColor(hex, percent) {
 
 function getNuancedTaskColor(baseHex, typeKey) {
   if (typeKey === 'vorlesung') return baseHex;
-  if (typeKey === 'uebung') return adjustHexColor(baseHex, 24);
-  if (typeKey === 'testat') return adjustHexColor(baseHex, -22);
-  return adjustHexColor(baseHex, 42);
+  if (typeKey === 'uebung') return adjustHexColor(baseHex, 20);
+  if (typeKey === 'testat') return adjustHexColor(baseHex, -20);
+  return adjustHexColor(baseHex, 34);
 }
 
 /* =========================================================
@@ -260,18 +356,19 @@ function updateLiveTrackingBanner() {
   updateStickyOffsets();
 
   if (customTimerState.active) {
-    const tStr = customTimerState.expired
-      ? `Überzeit +${formatClockMMSS(customTimerState.overtimeSec)} (Aufgabe läuft weiter)`
-      : `Restzeit ${formatClockMMSS(customTimerState.remainingSec)}`;
-    if (activeTaskTimer) {
-      const { weekIdx, shortName, itemIdx } = activeTaskTimer;
-      const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
-      const cleanTxt = item ? stripModuleBracketsFromText(item.text, shortName) : '';
-      const sec = item ? getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx) : 0;
-      if (statusEl) statusEl.textContent = `⏳ Eigener Timer · ${tStr} · Aufgabe: ${formatDurationHM(sec)}`;
-      if (taskEl) taskEl.textContent = `${shortName}: ${cleanTxt}`;
+    const stateLabel = customTimerState.paused
+      ? `Pausiert (${formatClockMMSS(customTimerState.remainingSec)})`
+      : (customTimerState.expired
+        ? `Überzeit +${formatClockMMSS(customTimerState.overtimeSec)} (Aufgabe läuft weiter)`
+        : `Restzeit ${formatClockMMSS(customTimerState.remainingSec)}`);
+    const resolvedTask = parseTaskKey(customTimerState.linkedTaskKey);
+    if (resolvedTask) {
+      const cleanTxt = stripModuleBracketsFromText(resolvedTask.item.text, resolvedTask.shortName);
+      const sec = getTaskElapsedSeconds(resolvedTask.item, resolvedTask.weekIdx, resolvedTask.shortName, resolvedTask.itemIdx);
+      if (statusEl) statusEl.textContent = `⏳ Eigener Timer · ${stateLabel} · Aufgabe: ${formatDurationHM(sec)}`;
+      if (taskEl) taskEl.textContent = `${resolvedTask.shortName}: ${cleanTxt}`;
     } else {
-      if (statusEl) statusEl.textContent = `⏳ Eigener Timer · ${tStr}`;
+      if (statusEl) statusEl.textContent = `⏳ Eigener Timer · ${stateLabel}`;
       if (taskEl) taskEl.textContent = 'Ohne Aufgabe aktiv';
     }
     return;
@@ -300,9 +397,11 @@ function startTaskTimerTicker() {
   updateLiveClockDisplay();
   updateLiveTrackingBanner();
   taskTimerTickerId = setInterval(() => {
+    syncRunningTimersWithClock();
     updateLiveClockDisplay();
     updateLiveTrackingBanner();
-    if ((activeTaskTimer || pomodoroState.running || customTimerState.active) && (currentTab === 'table' || currentTab === 'time' || currentTab === 'focus')) {
+    const isModalOpen = Boolean(document.querySelector('.modal-backdrop.open'));
+    if (!isModalOpen && (activeTaskTimer || pomodoroState.running || customTimerState.active) && (currentTab === 'table' || currentTab === 'time' || currentTab === 'focus')) {
       renderAll();
     }
   }, 1000);
@@ -312,6 +411,7 @@ function getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx) {
   let sec = Number(item?.elapsedSec) || 0;
   if (
     activeTaskTimer &&
+    trackingMode === 'stopwatch' &&
     activeTaskTimer.weekIdx === weekIdx &&
     activeTaskTimer.shortName === shortName &&
     activeTaskTimer.itemIdx === itemIdx
@@ -326,7 +426,7 @@ function commitActiveTaskTimerElapsed() {
   const { weekIdx, shortName, itemIdx, startedAt } = activeTaskTimer;
   const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
   const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-  if (item) {
+  if (item && trackingMode === 'stopwatch') {
     item.elapsedSec = (Number(item.elapsedSec) || 0) + elapsed;
   }
   activeTaskTimer.startedAt = Date.now();
@@ -337,6 +437,167 @@ function markTaskStartedIfOpen(item) {
   if (item && !item.done) {
     item.inProgress = true;
   }
+}
+
+function ensureEditTaskTimeModalExists() {
+  if (document.getElementById('editTaskTimeModal')) return;
+  const modalHtml = `
+    <div class="modal-backdrop" id="editTaskTimeModal">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>✏️⏱️ Aufgabenzeit bearbeiten</h3>
+          <button type="button" class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="timeEditWeekIdx" value="">
+          <input type="hidden" id="timeEditShortName" value="">
+          <input type="hidden" id="timeEditItemIdx" value="">
+          <p id="timeEditTaskLabel" style="font-weight:700; margin-bottom:12px; color:var(--primary-dark);"></p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+            <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
+              Stunden
+              <input type="number" id="timeEditHoursInput" min="0" max="999" class="select-box" style="width:90px;">
+            </label>
+            <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
+              Minuten
+              <input type="number" id="timeEditMinutesInput" min="0" max="59" class="select-box" style="width:90px;">
+            </label>
+            <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
+              Sekunden
+              <input type="number" id="timeEditSecondsInput" min="0" max="59" class="select-box" style="width:90px;">
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Auf 0 setzen</button>
+          <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
+          <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+function openEditTaskTimeModal(weekIdx, shortName, itemIdx, event) {
+  if (event) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+  ensureEditTaskTimeModalExists();
+  const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
+  if (!item) return;
+
+  syncRunningTimersWithClock();
+  if (
+    activeTaskTimer &&
+    activeTaskTimer.weekIdx === weekIdx &&
+    activeTaskTimer.shortName === shortName &&
+    activeTaskTimer.itemIdx === itemIdx
+  ) {
+    commitActiveTaskTimerElapsed();
+  }
+
+  const totalSec = getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+
+  document.getElementById('timeEditWeekIdx').value = String(weekIdx);
+  document.getElementById('timeEditShortName').value = shortName;
+  document.getElementById('timeEditItemIdx').value = String(itemIdx);
+  document.getElementById('timeEditTaskLabel').textContent =
+    `${shortName}: ${stripModuleBracketsFromText(item.text, shortName)}`;
+  document.getElementById('timeEditHoursInput').value = String(hrs);
+  document.getElementById('timeEditMinutesInput').value = String(mins);
+  document.getElementById('timeEditSecondsInput').value = String(secs);
+
+  openModal('editTaskTimeModal');
+}
+
+function saveEditedTaskTime() {
+  const wIdx = parseInt(document.getElementById('timeEditWeekIdx')?.value || '-1', 10);
+  const sName = document.getElementById('timeEditShortName')?.value || '';
+  const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
+  const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
+  if (!item) return;
+
+  const hrs = Math.max(0, parseInt(document.getElementById('timeEditHoursInput')?.value || '0', 10) || 0);
+  const mins = Math.max(0, Math.min(59, parseInt(document.getElementById('timeEditMinutesInput')?.value || '0', 10) || 0));
+  const secs = Math.max(0, Math.min(59, parseInt(document.getElementById('timeEditSecondsInput')?.value || '0', 10) || 0));
+
+  item.elapsedSec = hrs * 3600 + mins * 60 + secs;
+  if (item.elapsedSec > 0 && !item.done) {
+    item.inProgress = true;
+  }
+  if (
+    activeTaskTimer &&
+    activeTaskTimer.weekIdx === wIdx &&
+    activeTaskTimer.shortName === sName &&
+    activeTaskTimer.itemIdx === iIdx
+  ) {
+    activeTaskTimer.startedAt = Date.now();
+  }
+
+  saveState();
+  closeModal('editTaskTimeModal');
+  renderAll();
+  updatePomodoroUI();
+  updateCustomTimerUI();
+  updateLiveTrackingBanner();
+  showToast(`⏱️ Zeit aktualisiert: ${formatDurationHM(item.elapsedSec)}`);
+}
+
+function resetEditedTaskTimeToZero() {
+  document.getElementById('timeEditHoursInput').value = '0';
+  document.getElementById('timeEditMinutesInput').value = '0';
+  document.getElementById('timeEditSecondsInput').value = '0';
+  saveEditedTaskTime();
+}
+
+function resetSingleTaskTime(weekIdx, shortName, itemIdx, event) {
+  if (event) {
+    event.stopPropagation();
+    event.preventDefault();
+  }
+  const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
+  if (!item) return;
+  if (
+    activeTaskTimer &&
+    activeTaskTimer.weekIdx === weekIdx &&
+    activeTaskTimer.shortName === shortName &&
+    activeTaskTimer.itemIdx === itemIdx
+  ) {
+    activeTaskTimer = null;
+  }
+  item.elapsedSec = 0;
+  saveState();
+  renderAll();
+  updateLiveTrackingBanner();
+  showToast('↺ Aufgaben-Zeiterfassung auf 0 zurückgesetzt.');
+}
+
+function resetAllWeekTimes() {
+  const sel = document.getElementById('timeWeekSelect');
+  const wIdx = sel ? (parseInt(sel.value, 10) || 0) : 0;
+  const week = appState?.weeks?.[wIdx];
+  if (!week) return;
+
+  if (activeTaskTimer && activeTaskTimer.weekIdx === wIdx) {
+    activeTaskTimer = null;
+  }
+
+  appState.modules.forEach(mod => {
+    const items = week.cells?.[mod.shortName] || [];
+    items.forEach(it => {
+      it.elapsedSec = 0;
+    });
+  });
+
+  saveState();
+  renderAll();
+  updateLiveTrackingBanner();
+  showToast('↺ Alle Zeiten dieser Woche wurden auf 0 zurückgesetzt.');
 }
 
 /* =========================================================
@@ -447,7 +708,6 @@ function adjustCustomTimerMinutes(deltaMin) {
 function clearCustomTimerTask() {
   customTimerState.linkedTaskKey = '';
   if (activeTaskTimer && trackingMode === 'custom_timer') {
-    commitActiveTaskTimerElapsed();
     activeTaskTimer = null;
   }
   updateCustomTimerUI();
@@ -458,15 +718,17 @@ function clearCustomTimerTask() {
 
 function startCustomIndependentTimer() {
   ensureCustomTimerStudioUI();
-  onCustomTimerInputsChanged();
+  if (!customTimerState.paused) {
+    onCustomTimerInputsChanged();
+  }
 
-  // Falls Pomodoro lief, sauber anhalten, damit kein Konflikt entsteht
+  // Falls Pomodoro lief, sauber anhalten
   if (pomodoroState.running && pomodoroState.intervalId) {
     clearInterval(pomodoroState.intervalId);
     pomodoroState.intervalId = null;
     pomodoroState.running = false;
   }
-  if (activeTaskTimer) {
+  if (activeTaskTimer && trackingMode !== 'custom_timer') {
     commitActiveTaskTimerElapsed();
     activeTaskTimer = null;
   }
@@ -475,14 +737,16 @@ function startCustomIndependentTimer() {
     customTimerState.linkedTaskKey = pomodoroState.linkedTaskKey;
   }
 
-  if (customTimerState.remainingSec <= 0) {
+  if (!customTimerState.paused && customTimerState.remainingSec <= 0 && !customTimerState.expired) {
     customTimerState.remainingSec = Math.max(1, customTimerState.durationSec);
   }
 
   customTimerState.active = true;
-  customTimerState.running = true;
-  customTimerState.expired = false;
-  customTimerState.overtimeSec = 0;
+  customTimerState.paused = false;
+  if (!customTimerState.expired) {
+    customTimerState.running = true;
+  }
+  customTimerState.lastTickAt = Date.now();
   trackingMode = 'custom_timer';
 
   const resolvedTask = parseTaskKey(customTimerState.linkedTaskKey);
@@ -494,80 +758,47 @@ function startCustomIndependentTimer() {
       itemIdx: resolvedTask.itemIdx,
       startedAt: Date.now()
     };
+  } else {
+    activeTaskTimer = null;
   }
-
-  if (customTimerState.intervalId) {
-    clearInterval(customTimerState.intervalId);
-    customTimerState.intervalId = null;
-  }
-
-  customTimerState.intervalId = setInterval(() => {
-    // Arbeitszeit auf verknüpfte Aufgabe addieren (sowohl während des Countdowns als auch nach Ablauf bis zur Bestätigung)
-    if (activeTaskTimer) {
-      const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
-      if (tItem) {
-        tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
-        markTaskStartedIfOpen(tItem);
-        activeTaskTimer.startedAt = Date.now();
-      }
-    }
-
-    if (customTimerState.running) {
-      if (customTimerState.remainingSec > 1) {
-        customTimerState.remainingSec -= 1;
-      } else {
-        customTimerState.remainingSec = 0;
-        customTimerState.running = false;
-        customTimerState.expired = true;
-        customTimerState.overtimeSec = 0;
-        if (activeTaskTimer) {
-          showToast('⏰ Timer abgelaufen – Zeiterfassung für die Aufgabe läuft weiter, bis du bestätigst!');
-        } else {
-          showToast('⏰ Eigener Timer ist abgelaufen!');
-        }
-      }
-    } else if (customTimerState.expired) {
-      customTimerState.overtimeSec += 1;
-    }
-
-    updateCustomTimerUI();
-    updateLiveTrackingBanner();
-    if (currentTab === 'time' || currentTab === 'table' || currentTab === 'focus') {
-      renderAll();
-    }
-  }, 1000);
 
   saveState();
   updatePomodoroUI();
   updateCustomTimerUI();
   updateLiveTrackingBanner();
   renderAll();
-  showToast('⏳ Eigener Timer gestartet!');
+  showToast('⏳ Eigener Timer läuft!');
 }
 
 function pauseCustomIndependentTimer() {
+  // Erst bis genau jetzt vergangene Echtzeit verbuchen
+  syncRunningTimersWithClock();
+
   customTimerState.running = false;
-  if (activeTaskTimer && trackingMode === 'custom_timer') {
-    const added = commitActiveTaskTimerElapsed();
-    if (added > 0) saveState();
-  }
+  customTimerState.paused = true;
+  customTimerState.lastTickAt = Date.now();
+
+  // activeTaskTimer auf null setzen, damit im Pause-Zustand garantiert keine Zeit weiterläuft!
+  activeTaskTimer = null;
+
+  saveState();
   updateCustomTimerUI();
   updateLiveTrackingBanner();
   renderAll();
+  showToast('⏸️ Timer & Zeiterfassung pausiert.');
 }
 
 function confirmStopTaskWorkFromCustomTimer() {
+  syncRunningTimersWithClock();
+
   if (customTimerState.intervalId) {
     clearInterval(customTimerState.intervalId);
     customTimerState.intervalId = null;
   }
-  let addedSec = 0;
-  if (activeTaskTimer) {
-    addedSec = commitActiveTaskTimerElapsed();
-    activeTaskTimer = null;
-  }
+  activeTaskTimer = null;
   customTimerState.active = false;
   customTimerState.running = false;
+  customTimerState.paused = false;
   customTimerState.expired = false;
   customTimerState.overtimeSec = 0;
   customTimerState.remainingSec = Math.max(1, customTimerState.durationSec);
@@ -579,9 +810,7 @@ function confirmStopTaskWorkFromCustomTimer() {
   updateCustomTimerUI();
   updateLiveTrackingBanner();
   renderAll();
-  showToast(addedSec > 0
-    ? `✅ Arbeit an Aufgabe bestätigt & beendet (+${formatDurationHM(addedSec)}).`
-    : '✅ Timer & Zeiterfassung bestätigt und beendet.');
+  showToast('✅ Arbeit an Aufgabe bestätigt & beendet.');
 }
 
 function resetCustomIndependentTimer() {
@@ -589,12 +818,10 @@ function resetCustomIndependentTimer() {
     clearInterval(customTimerState.intervalId);
     customTimerState.intervalId = null;
   }
-  if (activeTaskTimer && trackingMode === 'custom_timer') {
-    commitActiveTaskTimerElapsed();
-    activeTaskTimer = null;
-  }
+  activeTaskTimer = null;
   customTimerState.active = false;
   customTimerState.running = false;
+  customTimerState.paused = false;
   customTimerState.expired = false;
   customTimerState.overtimeSec = 0;
   customTimerState.remainingSec = Math.max(1, customTimerState.durationSec);
@@ -628,6 +855,7 @@ function updateCustomTimerUI() {
   const badgeEl = document.getElementById('customTimerStatusBadge');
   const taskDispEl = document.getElementById('customTimerTaskDisplay');
   const confirmBtn = document.getElementById('customTimerConfirmStopBtn');
+  const startBtn = document.getElementById('customTimerStartBtn');
 
   if (countdownEl) {
     countdownEl.textContent = customTimerState.expired
@@ -646,7 +874,9 @@ function updateCustomTimerUI() {
   }
 
   if (subEl) {
-    if (customTimerState.expired) {
+    if (customTimerState.paused) {
+      subEl.textContent = 'Pausiert';
+    } else if (customTimerState.expired) {
       subEl.textContent = activeTaskTimer ? 'Läuft weiter' : 'Abgelaufen';
     } else {
       subEl.textContent = `${Math.round(ratio * 100)}% abgelaufen`;
@@ -654,13 +884,19 @@ function updateCustomTimerUI() {
   }
 
   if (badgeEl) {
-    if (customTimerState.expired && activeTaskTimer) {
+    if (customTimerState.paused) {
+      badgeEl.textContent = '⏸️ Eigener Timer pausiert';
+    } else if (customTimerState.expired && activeTaskTimer) {
       badgeEl.textContent = '⏱️ Zeit abgelaufen – Aufgabe läuft weiter';
     } else if (customTimerState.running) {
       badgeEl.textContent = '⏳ Eigener Timer läuft';
     } else {
       badgeEl.textContent = '⏳ Eigener Timer (unabhängig)';
     }
+  }
+
+  if (startBtn) {
+    startBtn.textContent = customTimerState.paused ? '▶️ Weiter' : '▶️ Timer starten';
   }
 
   if (taskDispEl) {
@@ -720,12 +956,9 @@ function startSelectedTaskPomodoro() {
   const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
   if (!item) return;
 
-  if (customTimerState.intervalId) {
-    clearInterval(customTimerState.intervalId);
-    customTimerState.intervalId = null;
-  }
   customTimerState.active = false;
   customTimerState.running = false;
+  customTimerState.paused = false;
   customTimerState.expired = false;
 
   if (activeTaskTimer) commitActiveTaskTimerElapsed();
@@ -737,37 +970,8 @@ function startSelectedTaskPomodoro() {
     pomodoroState.remainingSec = getPresetTotalSeconds();
   }
   pomodoroState.running = true;
+  pomodoroState.lastTickAt = Date.now();
   activeTaskTimer = { weekIdx: wIdx, shortName: sName, itemIdx: iIdx, startedAt: Date.now() };
-
-  if (pomodoroState.intervalId) clearInterval(pomodoroState.intervalId);
-  pomodoroState.intervalId = setInterval(() => {
-    pomodoroState.remainingSec = Math.max(0, pomodoroState.remainingSec - 1);
-    if (pomodoroState.mode === 'focus' && activeTaskTimer) {
-      const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
-      if (tItem) {
-        tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + 1;
-        markTaskStartedIfOpen(tItem);
-        activeTaskTimer.startedAt = Date.now();
-      }
-    }
-    if (pomodoroState.remainingSec === 0) {
-      const finishedMode = pomodoroState.mode;
-      pausePomodoroTimer(false);
-      if (finishedMode === 'focus') {
-        pomodoroState.cycleCount += 1;
-        setPomodoroMode('shortBreak');
-        showToast(`Fokus-Runde fertig · Jetzt Zyklus #${pomodoroState.cycleCount} (Kurze Pause).`);
-      } else {
-        setPomodoroMode('focus');
-        showToast(`Pause vorbei · Bereit für Zyklus #${pomodoroState.cycleCount}.`);
-      }
-      saveState();
-      renderAll();
-    }
-    updatePomodoroUI();
-    updateCustomTimerUI();
-    updateLiveTrackingBanner();
-  }, 1000);
 
   saveState();
   renderAll();
@@ -789,19 +993,12 @@ function startSelectedTaskStopwatch() {
   const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
   if (!item) return;
 
-  if (customTimerState.intervalId) {
-    clearInterval(customTimerState.intervalId);
-    customTimerState.intervalId = null;
-  }
   customTimerState.active = false;
   customTimerState.running = false;
+  customTimerState.paused = false;
   customTimerState.expired = false;
 
   if (activeTaskTimer) commitActiveTaskTimerElapsed();
-  if (pomodoroState.intervalId) {
-    clearInterval(pomodoroState.intervalId);
-    pomodoroState.intervalId = null;
-  }
   pomodoroState.running = false;
   trackingMode = 'stopwatch';
 
@@ -846,8 +1043,11 @@ function setPomodoroMode(mode) {
 
 function togglePomodoroStartPause() {
   if (customTimerState.active) {
-    if (customTimerState.running) pauseCustomIndependentTimer();
-    else startCustomIndependentTimer();
+    if (customTimerState.running || (!customTimerState.paused && customTimerState.expired)) {
+      pauseCustomIndependentTimer();
+    } else {
+      startCustomIndependentTimer();
+    }
     return;
   }
   if (pomodoroState.running || activeTaskTimer) {
@@ -860,17 +1060,11 @@ function togglePomodoroStartPause() {
 }
 
 function pausePomodoroTimer(showMsg = true) {
+  syncRunningTimersWithClock();
   pomodoroState.running = false;
-  if (pomodoroState.intervalId) {
-    clearInterval(pomodoroState.intervalId);
-    pomodoroState.intervalId = null;
-  }
-  if (customTimerState.intervalId) {
-    clearInterval(customTimerState.intervalId);
-    customTimerState.intervalId = null;
-  }
   customTimerState.active = false;
   customTimerState.running = false;
+  customTimerState.paused = false;
   customTimerState.expired = false;
   customTimerState.overtimeSec = 0;
 
@@ -901,7 +1095,7 @@ function updatePomodoroUI() {
     ? '🎯 Fokus-Phase'
     : (pomodoroState.mode === 'shortBreak' ? '☕ Kurze Pause' : '🌿 Lange Pause');
   const cycleText = `🔁 Zyklus #${pomodoroState.cycleCount}`;
-  const isActiveAny = Boolean(pomodoroState.running || activeTaskTimer || customTimerState.active);
+  const isActiveAny = Boolean(pomodoroState.running || activeTaskTimer || (customTimerState.active && !customTimerState.paused));
   const linkedText = getLinkedTaskDisplayText();
 
   let currentTaskSec = 0;
@@ -953,9 +1147,11 @@ function updatePomodoroUI() {
   if (stElapsedInfo) {
     let modeInfo = 'Modus: Bereit zum Starten';
     if (customTimerState.active) {
-      modeInfo = customTimerState.expired
-        ? `Modus: Eigener Timer abgelaufen · Überzeit +${formatClockMMSS(customTimerState.overtimeSec)} (läuft weiter)`
-        : `Modus: Eigener Timer · Rest ${formatClockMMSS(customTimerState.remainingSec)}`;
+      modeInfo = customTimerState.paused
+        ? 'Modus: Eigener Timer (pausiert)'
+        : (customTimerState.expired
+          ? `Modus: Eigener Timer abgelaufen · Überzeit +${formatClockMMSS(customTimerState.overtimeSec)} (läuft weiter)`
+          : `Modus: Eigener Timer · Rest ${formatClockMMSS(customTimerState.remainingSec)}`);
     } else if (trackingMode === 'stopwatch') {
       modeInfo = 'Modus: Nur Zeiterfassung';
     } else if (trackingMode === 'pomodoro') {
@@ -1133,7 +1329,7 @@ function renderTimeStudioView() {
         if (sweep >= 359.9) {
           pathsHtml += `<circle cx="90" cy="90" r="71" fill="none" stroke="${seg.color}" stroke-width="24"></circle>`;
         } else {
-          pathsHtml += `<path d="${buildDonutArcPath(90, 90, 83, 59, currentAngle, endAngle)}" fill="${seg.color}"></path>`;
+          pathsHtml += `<path d="${buildDonutArcPath(90, 90, 83, 59, currentAngle, endAngle)}" fill="${seg.color}" stroke="#FFFFFF" stroke-width="1.5"></path>`;
         }
         currentAngle = endAngle;
       });
@@ -1168,8 +1364,7 @@ function renderTimeStudioView() {
       </div>
       <svg class="week-donut-svg" viewBox="0 0 180 180" aria-label="Wochen-Kreisstatistik nach gebrauchten Zeiten">
         ${pathsHtml}
-        <text x="90" y="85" text-anchor="middle" class="week-donut-center-pct">${totalWeekSec > 0 ? '100%' : '0%'}</text>
-        <text x="90" y="104" text-anchor="middle" class="week-donut-center-sub">${formatDurationHM(totalWeekSec)}</text>
+        <text x="90" y="96" text-anchor="middle" class="week-donut-center-pct" style="font-size:1.1rem;">${formatDurationHM(totalWeekSec)}</text>
       </svg>
       <div class="week-donut-total-label">⏱️ Gesamte Wochenzeit: ${formatDurationHM(totalWeekSec)}</div>
       <div class="week-type-nuance-legend">${legendHtml}</div>
@@ -2089,6 +2284,7 @@ function renderFocusView() {
 }
 
 function toggleTaskDone(weekIdx, shortName, itemIdx) {
+  syncRunningTimersWithClock();
   const items = appState.weeks[weekIdx]?.cells[shortName];
   if (!items || !items[itemIdx]) return;
   const item = items[itemIdx];
@@ -2115,21 +2311,14 @@ function toggleTaskDone(weekIdx, shortName, itemIdx) {
 
     if (isPomodoroLinkedToTask || (pomodoroState && pomodoroState.running && isTaskTimerActive)) {
       pomodoroState.running = false;
-      if (pomodoroState.intervalId) {
-        clearInterval(pomodoroState.intervalId);
-        pomodoroState.intervalId = null;
-      }
       pomodoroState.linkedTaskKey = '';
       stoppedTracking = true;
     }
 
     if (isCustomLinkedToTask || (customTimerState.active && isTaskTimerActive)) {
-      if (customTimerState.intervalId) {
-        clearInterval(customTimerState.intervalId);
-        customTimerState.intervalId = null;
-      }
       customTimerState.active = false;
       customTimerState.running = false;
+      customTimerState.paused = false;
       customTimerState.expired = false;
       customTimerState.overtimeSec = 0;
       customTimerState.remainingSec = Math.max(1, customTimerState.durationSec);
