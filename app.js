@@ -2,7 +2,7 @@
    UNTERPROGRAMM 6: HAUPTSTEUERUNG, DAUERHAFTES AUFGABEN-LÖSCHEN,
    WIEDERHERSTELLEN, ZEITERFASSUNG, POMODORO-FÜLLUHR,
    UNABHÄNGIGER AUFGABEN-TIMER (HINTERGRUND-SICHER),
-   WOCHENKREIS, TAGES- & WOCHENBALKEN, AUFGABEN-DOKUMENTE
+   WOCHENKREIS, VERTIKALE TAGES- & WOCHENBALKEN, AUFGABEN-ORDNER
    & GERÄTE-VARIANTEN (app.js)
    ========================================================= */
 var draggedTaskInfo = null;
@@ -126,13 +126,13 @@ function ensureCheckboxAndTimeLayoutStyles() {
   style.id = 'customTaskCheckboxAndTimeStyles';
   style.textContent = `
     .task-item input.task-checkbox {
-      width: 20px;
-      height: 20px;
-      min-width: 20px;
-      min-height: 20px;
+      width: 22px;
+      height: 22px;
+      min-width: 22px;
+      min-height: 22px;
       cursor: pointer;
       accent-color: var(--primary, #C66A7A);
-      margin-right: 4px;
+      margin-right: 6px;
     }
     .task-item .task-text {
       cursor: pointer;
@@ -160,17 +160,57 @@ function ensureCheckboxAndTimeLayoutStyles() {
       background: var(--card-bg, #fff);
       margin-top: 12px;
     }
-    .time-bar-row {
-      margin-top: 8px;
-    }
-    .time-bar-label-row {
+    .vertical-bar-chart {
       display: flex;
+      align-items: flex-end;
       justify-content: space-between;
-      align-items: center;
-      font-size: 0.79rem;
-      font-weight: 600;
-      margin-bottom: 4px;
       gap: 8px;
+      height: 170px;
+      padding: 10px 6px 4px 6px;
+      border-bottom: 1px solid var(--primary-border);
+      overflow-x: auto;
+    }
+    .vertical-bar-col {
+      flex: 1 1 0;
+      min-width: 44px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+    }
+    .vertical-bar-val {
+      font-size: 0.68rem;
+      font-weight: 700;
+      color: var(--primary-dark);
+      white-space: nowrap;
+    }
+    .vertical-bar-stack {
+      width: 100%;
+      max-width: 34px;
+      display: flex;
+      flex-direction: column-reverse;
+      justify-content: flex-start;
+      border-radius: 6px 6px 2px 2px;
+      overflow: hidden;
+      background: var(--primary-light, #fdf2f4);
+      min-height: 4px;
+      transition: height 0.2s ease;
+    }
+    .vertical-bar-seg {
+      width: 100%;
+      min-height: 2px;
+    }
+    .vertical-bar-axis-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-align: center;
+      white-space: nowrap;
+      max-width: 76px;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   `;
   document.head.appendChild(style);
@@ -749,12 +789,12 @@ function renderTimeStudioLinkedDocsPanel() {
     ? getGeneralModuleDocs(resolved.shortName)
     : [];
 
-  const attachedHtml = attachedDocs.length > 0 && typeof buildSingleDocChipHtml === 'function'
-    ? `<div class="task-docs-row">${attachedDocs.map((d, i) => buildSingleDocChipHtml(d, `ts_att_${i}`)).join('')}</div>`
+  const attachedHtml = attachedDocs.length > 0 && typeof renderTaskDocChipsHtml === 'function'
+    ? renderTaskDocChipsHtml(attachedDocs, `ts_folder_${resolved.weekIdx}_${resolved.shortName}_${resolved.itemIdx}`)
     : `<div style="font-size:0.76rem; color:var(--text-muted);">Keine Dateien direkt an dieser Aufgabe angehängt.</div>`;
 
-  const generalHtml = generalDocs.length > 0 && typeof buildSingleDocChipHtml === 'function'
-    ? `<div class="task-docs-row">${generalDocs.map((d, i) => buildSingleDocChipHtml(d, `ts_gen_${i}`)).join('')}</div>`
+  const generalHtml = generalDocs.length > 0 && typeof renderTaskDocChipsHtml === 'function'
+    ? renderTaskDocChipsHtml(generalDocs, `ts_gen_folder_${resolved.shortName}`)
     : `<div style="font-size:0.76rem; color:var(--text-muted);">Keine allgemeinen Unterlagen für ${escapeHtml(resolved.shortName)} hinterlegt.</div>`;
 
   panel.innerHTML = `
@@ -1043,6 +1083,7 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
   }
   updatePomodoroUI();
   updateCustomTimerUI();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function startSelectedTaskPomodoro() {
@@ -1327,7 +1368,36 @@ function getDayIndexInWeek(item, weekIdx) {
       if (diffDays >= 0 && diffDays <= 6) return diffDays;
     }
   }
-  return 0; // Montag als Standard
+  return 0;
+}
+
+function buildVerticalStackedBarChartHtml(columns, maxSec) {
+  const safeMax = Math.max(1, maxSec);
+  const maxBarPx = 115;
+
+  const colsHtml = columns.map(col => {
+    const totalHeightPx = col.totalSec > 0
+      ? Math.max(8, Math.round((col.totalSec / safeMax) * maxBarPx))
+      : 0;
+    const segmentsHtml = (col.segments || [])
+      .filter(seg => seg.sec > 0)
+      .map(seg => {
+        const segHeightPx = Math.max(3, Math.round((seg.sec / col.totalSec) * totalHeightPx));
+        return `<div class="vertical-bar-seg" style="height:${segHeightPx}px; background:${seg.color};" title="${escapeAttr(seg.label)}: ${formatDurationHM(seg.sec)}"></div>`;
+      }).join('');
+
+    return `
+      <div class="vertical-bar-col">
+        <span class="vertical-bar-val">${formatDurationHM(col.totalSec)}</span>
+        <div class="vertical-bar-stack" style="height:${totalHeightPx}px;">
+          ${segmentsHtml}
+        </div>
+        <span class="vertical-bar-axis-label" title="${escapeAttr(col.label)}">${escapeHtml(col.shortLabel || col.label)}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `<div class="vertical-bar-chart">${colsHtml}</div>`;
 }
 
 function renderTimeStudioView() {
@@ -1350,8 +1420,9 @@ function renderTimeStudioView() {
   let totalTasks = 0;
   let completedTasks = 0;
   let totalWeekSec = 0;
-  const daySecTotals = [0, 0, 0, 0, 0, 0, 0];
   const dayNames = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+  const dayShortNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const dayModSec = dayNames.map(() => ({ totalSec: 0, byMod: {} }));
 
   const moduleBreakdown = appState.modules.map((mod, mIdx) => {
     const baseColor = getModuleBaseColor(mIdx);
@@ -1363,8 +1434,16 @@ function renderTimeStudioView() {
       if (item.done) completedTasks++;
       const sec = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
       const cleanText = stripModuleBracketsFromText(item.text, mod.shortName);
+      const typeKey = classifyTaskType(cleanText);
+      const segColor = getNuancedTaskColor(baseColor, typeKey);
       const dIdx = getDayIndexInWeek(item, selIdx);
-      daySecTotals[dIdx] += sec;
+
+      dayModSec[dIdx].totalSec += sec;
+      if (!dayModSec[dIdx].byMod[mod.shortName]) {
+        dayModSec[dIdx].byMod[mod.shortName] = { label: mod.shortName, color: segColor, sec: 0 };
+      }
+      dayModSec[dIdx].byMod[mod.shortName].sec += sec;
+
       entries.push({
         item,
         weekIdx: selIdx,
@@ -1372,7 +1451,7 @@ function renderTimeStudioView() {
         itemIdx: idx,
         sec,
         cleanText,
-        typeKey: classifyTaskType(cleanText),
+        typeKey,
         isEarlyStarted: false,
         sourceWeekShort: ''
       });
@@ -1477,23 +1556,13 @@ function renderTimeStudioView() {
       `;
     }).join('');
 
-    const maxDaySec = Math.max(1, ...daySecTotals);
-    const dayBarsHtml = dayNames.map((dName, dIdx) => {
-      const dSec = daySecTotals[dIdx];
-      const pct = Math.round((dSec / maxDaySec) * 100);
-      const barColor = getModuleBaseColor(dIdx);
-      return `
-        <div class="time-bar-row">
-          <div class="time-bar-label-row">
-            <span>${escapeHtml(dName)}</span>
-            <span>${formatDurationHM(dSec)}</span>
-          </div>
-          <div class="subtask-ratio-track">
-            <div class="subtask-ratio-fill" style="width:${pct}%; background:${barColor};"></div>
-          </div>
-        </div>
-      `;
-    }).join('');
+    const dayColumns = dayNames.map((dName, dIdx) => ({
+      label: dName,
+      shortLabel: dayShortNames[dIdx],
+      totalSec: dayModSec[dIdx].totalSec,
+      segments: Object.values(dayModSec[dIdx].byMod)
+    }));
+    const maxDaySec = Math.max(1, ...dayColumns.map(c => c.totalSec));
 
     ringCard.innerHTML = `
       <div style="font-weight:800; color:var(--primary-dark); font-size:0.95rem;">
@@ -1509,7 +1578,7 @@ function renderTimeStudioView() {
         <div style="font-weight:800; color:var(--primary-dark); font-size:0.86rem; margin-bottom:4px;">
           📅 Tagesaufteilung (${escapeHtml(weekOneLine)})
         </div>
-        ${dayBarsHtml}
+        ${buildVerticalStackedBarChartHtml(dayColumns, maxDaySec)}
       </div>
     `;
   }
@@ -1614,7 +1683,7 @@ function renderTimeStudioView() {
     }).join('');
   }
 
-  // Ganz unten in der Zeiterfassungsansicht: Übersicht aller Wochen mit erfasster Zeit als Balkendiagramme
+  // Ganz unten in der Zeiterfassungsansicht: Übersicht aller Wochen mit erfasster Zeit als vertikale Balken mit Modulfarben
   const viewTimeEl = document.getElementById('viewTime');
   if (viewTimeEl) {
     let bottomOverviewEl = document.getElementById('timeStudioAllTrackedWeeksOverview');
@@ -1626,51 +1695,45 @@ function renderTimeStudioView() {
       viewTimeEl.appendChild(bottomOverviewEl);
     }
 
-    const trackedWeeks = [];
+    const trackedWeekColumns = [];
     appState.weeks.forEach((w, wIdx) => {
       let wSec = 0;
-      appState.modules.forEach(mod => {
+      const segments = [];
+      appState.modules.forEach((mod, mIdx) => {
+        const modColor = getModuleBaseColor(mIdx);
+        let mSec = 0;
         (w.cells?.[mod.shortName] || []).forEach((it, iIdx) => {
-          wSec += getTaskElapsedSeconds(it, wIdx, mod.shortName, iIdx);
+          mSec += getTaskElapsedSeconds(it, wIdx, mod.shortName, iIdx);
         });
+        if (mSec > 0) {
+          wSec += mSec;
+          segments.push({ label: mod.shortName, color: modColor, sec: mSec });
+        }
       });
       if (wSec > 0) {
-        trackedWeeks.push({
-          weekIdx: wIdx,
-          label: w.weekLabel.replace(/\n/g, ' '),
-          sec: wSec
+        const fullLbl = w.weekLabel.replace(/\n/g, ' ');
+        const shortLbl = w.weekLabel.split('\n')[0].trim();
+        trackedWeekColumns.push({
+          label: fullLbl,
+          shortLabel,
+          totalSec: wSec,
+          segments
         });
       }
     });
 
-    if (trackedWeeks.length === 0) {
+    if (trackedWeekColumns.length === 0) {
       bottomOverviewEl.innerHTML = `
         <div style="font-weight:800; color:var(--primary-dark); font-size:0.92rem;">📊 Wochenübersicht (erfasste Zeiten)</div>
         <p style="font-size:0.8rem; color:var(--text-muted); margin-top:6px;">Noch in keiner Woche Zeit erfasst.</p>
       `;
     } else {
-      const maxWeekSec = Math.max(1, ...trackedWeeks.map(x => x.sec));
-      const weekBarsHtml = trackedWeeks.map((tw, idx) => {
-        const pct = Math.round((tw.sec / maxWeekSec) * 100);
-        const barColor = getModuleBaseColor(idx);
-        return `
-          <div class="time-bar-row">
-            <div class="time-bar-label-row">
-              <span>${escapeHtml(tw.label)}</span>
-              <span>${formatDurationHM(tw.sec)}</span>
-            </div>
-            <div class="subtask-ratio-track">
-              <div class="subtask-ratio-fill" style="width:${pct}%; background:${barColor};"></div>
-            </div>
-          </div>
-        `;
-      }).join('');
-
+      const maxWeekSec = Math.max(1, ...trackedWeekColumns.map(x => x.totalSec));
       bottomOverviewEl.innerHTML = `
         <div style="font-weight:800; color:var(--primary-dark); font-size:0.92rem; margin-bottom:4px;">
-          📊 Wochenübersicht aller Wochen mit Zeiterfassung (${trackedWeeks.length})
+          📊 Wochenübersicht aller Wochen mit Zeiterfassung (${trackedWeekColumns.length})
         </div>
-        ${weekBarsHtml}
+        ${buildVerticalStackedBarChartHtml(trackedWeekColumns, maxWeekSec)}
       `;
     }
   }
