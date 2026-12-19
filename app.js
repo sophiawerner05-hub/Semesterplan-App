@@ -2,7 +2,8 @@
    UNTERPROGRAMM 6: HAUPTSTEUERUNG, DAUERHAFTES AUFGABEN-LÖSCHEN,
    WIEDERHERSTELLEN, ZEITERFASSUNG, POMODORO-FÜLLUHR,
    UNABHÄNGIGER AUFGABEN-TIMER (HINTERGRUND-SICHER),
-   WOCHENKREIS, AUFGABEN-VERHÄLTNISSE & GERÄTE-VARIANTEN (app.js)
+   WOCHENKREIS, TAGES- & WOCHENBALKEN, AUFGABEN-DOKUMENTE
+   & GERÄTE-VARIANTEN (app.js)
    ========================================================= */
 var draggedTaskInfo = null;
 var searchDebounceTimer = null;
@@ -30,15 +31,15 @@ var pomodoroState = {
 };
 
 var customTimerState = {
-  active: false,       // true, sobald der unabhängige Timer aktiviert/laufend/pausiert oder im Überzeit-Modus ist
-  running: false,      // true während des Countdowns
-  expired: false,      // true, wenn Countdown 00:00 erreicht hat, Aufgabe aber weiterläuft
-  paused: false,       // true, wenn Benutzer auf Pause gedrückt hat (Zeiterfassung steht!)
+  active: false,
+  running: false,
+  expired: false,
+  paused: false,
   durationSec: 20 * 60,
   remainingSec: 20 * 60,
   overtimeSec: 0,
   lastTickAt: 0,
-  linkedTaskKey: '',   // optional: "${weekIdx}::${shortName}::${itemIdx}" oder ""
+  linkedTaskKey: '',
   intervalId: null
 };
 
@@ -65,6 +66,7 @@ async function initApp() {
     selectCurrentWeekInTimeStudio(false);
 
     ensureCustomTimerStudioUI();
+    ensureCheckboxAndTimeLayoutStyles();
     syncCustomTimerInputsFromState();
     updatePomodoroUI();
     updateCustomTimerUI();
@@ -85,7 +87,6 @@ async function initApp() {
       updateLiveTrackingBanner();
     });
 
-    // Wenn der Tab aus dem Hintergrund zurückkommt, sofort exakte Echtzeit synchronisieren
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         syncRunningTimersWithClock();
@@ -119,6 +120,62 @@ async function initApp() {
   }
 }
 
+function ensureCheckboxAndTimeLayoutStyles() {
+  if (document.getElementById('customTaskCheckboxAndTimeStyles')) return;
+  const style = document.createElement('style');
+  style.id = 'customTaskCheckboxAndTimeStyles';
+  style.textContent = `
+    .task-item input.task-checkbox {
+      width: 20px;
+      height: 20px;
+      min-width: 20px;
+      min-height: 20px;
+      cursor: pointer;
+      accent-color: var(--primary, #C66A7A);
+      margin-right: 4px;
+    }
+    .task-item .task-text {
+      cursor: pointer;
+    }
+    .time-studio-docs-panel {
+      margin-top: 12px;
+      padding: 12px 14px;
+      border: 1px solid var(--primary-border);
+      border-radius: 10px;
+      background: var(--card-bg, #fff);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .time-studio-docs-section-title {
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: var(--primary-dark);
+      margin-bottom: 4px;
+    }
+    .time-bar-card {
+      padding: 12px 14px;
+      border: 1px solid var(--primary-border);
+      border-radius: 10px;
+      background: var(--card-bg, #fff);
+      margin-top: 12px;
+    }
+    .time-bar-row {
+      margin-top: 8px;
+    }
+    .time-bar-label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.79rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+      gap: 8px;
+    }
+  `;
+  document.head.appendChild(style);
+}
+
 function debouncedRenderAll() {
   if (searchDebounceTimer) clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
@@ -143,7 +200,6 @@ function updateStickyOffsets() {
 function syncRunningTimersWithClock() {
   const now = Date.now();
 
-  // 1. Eigener Timer (Countdown oder Überzeit)
   if (customTimerState.active && !customTimerState.paused && (customTimerState.running || customTimerState.expired)) {
     const deltaSec = Math.floor((now - (customTimerState.lastTickAt || now)) / 1000);
     if (deltaSec >= 1) {
@@ -179,7 +235,6 @@ function syncRunningTimersWithClock() {
     }
   }
 
-  // 2. Pomodoro-Timer
   if (pomodoroState.running) {
     const deltaSec = Math.floor((now - (pomodoroState.lastTickAt || now)) / 1000);
     if (deltaSec >= 1) {
@@ -257,7 +312,6 @@ function cycleDevicePreviewMode() {
 function getModuleBaseColor(modIndex) {
   const varName = `--mod-${(modIndex % 5) + 1}`;
   const raw = getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || '#C66A7A';
-  // Zusätzliche Helligkeits-/Sättigungsspreizung, damit alle 5 Module im Kreis klar unterscheidbar bleiben
   const shiftMap = [-24, 14, -40, 28, -8];
   const shift = shiftMap[modIndex % shiftMap.length];
   return adjustHexColor(raw, shift);
@@ -601,8 +655,7 @@ function resetAllWeekTimes() {
 }
 
 /* =========================================================
-   VON POMODORO UNABHÄNGIGER TIMER (MIT / OHNE AUFGABE,
-   FREIE ZEITWAHL OHNE DROPDOWN & WEITERLAUFEN BIS BESTÄTIGUNG)
+   VON POMODORO UNABHÄNGIGER TIMER & DOKUMENT-PANEL IM ZEITSTUDIO
    ========================================================= */
 function ensureCustomTimerStudioUI() {
   const studioCard = document.querySelector('#viewTime .pomodoro-studio-card');
@@ -664,6 +717,56 @@ function ensureCustomTimerStudioUI() {
     `;
     controlsBox.appendChild(panel);
   }
+
+  if (controlsBox && !document.getElementById('timeStudioLinkedDocsPanel')) {
+    const docsPanel = document.createElement('div');
+    docsPanel.id = 'timeStudioLinkedDocsPanel';
+    docsPanel.className = 'time-studio-docs-panel';
+    controlsBox.appendChild(docsPanel);
+  }
+}
+
+function renderTimeStudioLinkedDocsPanel() {
+  ensureCustomTimerStudioUI();
+  const panel = document.getElementById('timeStudioLinkedDocsPanel');
+  if (!panel) return;
+
+  const activeKey = customTimerState.active
+    ? customTimerState.linkedTaskKey
+    : (pomodoroState.linkedTaskKey || customTimerState.linkedTaskKey);
+  const resolved = parseTaskKey(activeKey);
+
+  if (!resolved) {
+    panel.innerHTML = `<div style="font-size:0.78rem; color:var(--text-muted);">📂 Wähle eine Aufgabe aus, um deren angehängte Dateien und die allgemeinen Modul-Unterlagen direkt hier zu öffnen.</div>`;
+    return;
+  }
+
+  const cleanTaskText = stripModuleBracketsFromText(resolved.item.text, resolved.shortName);
+  const attachedDocs = typeof getDocsForTask === 'function'
+    ? getDocsForTask(resolved.weekIdx, resolved.shortName, cleanTaskText)
+    : [];
+  const generalDocs = typeof getGeneralModuleDocs === 'function'
+    ? getGeneralModuleDocs(resolved.shortName)
+    : [];
+
+  const attachedHtml = attachedDocs.length > 0 && typeof buildSingleDocChipHtml === 'function'
+    ? `<div class="task-docs-row">${attachedDocs.map((d, i) => buildSingleDocChipHtml(d, `ts_att_${i}`)).join('')}</div>`
+    : `<div style="font-size:0.76rem; color:var(--text-muted);">Keine Dateien direkt an dieser Aufgabe angehängt.</div>`;
+
+  const generalHtml = generalDocs.length > 0 && typeof buildSingleDocChipHtml === 'function'
+    ? `<div class="task-docs-row">${generalDocs.map((d, i) => buildSingleDocChipHtml(d, `ts_gen_${i}`)).join('')}</div>`
+    : `<div style="font-size:0.76rem; color:var(--text-muted);">Keine allgemeinen Unterlagen für ${escapeHtml(resolved.shortName)} hinterlegt.</div>`;
+
+  panel.innerHTML = `
+    <div>
+      <div class="time-studio-docs-section-title">📎 Angehängte Dateien zur Aufgabe (${escapeHtml(cleanTaskText)})</div>
+      ${attachedHtml}
+    </div>
+    <div>
+      <div class="time-studio-docs-section-title">📌 Allgemeine Unterlagen (${escapeHtml(resolved.shortName)})</div>
+      ${generalHtml}
+    </div>
+  `;
 }
 
 function syncCustomTimerInputsFromState() {
@@ -711,6 +814,7 @@ function clearCustomTimerTask() {
     activeTaskTimer = null;
   }
   updateCustomTimerUI();
+  renderTimeStudioLinkedDocsPanel();
   updateLiveTrackingBanner();
   renderAll();
   showToast('Aufgabenbezug für eigenen Timer entfernt (läuft frei).');
@@ -722,7 +826,6 @@ function startCustomIndependentTimer() {
     onCustomTimerInputsChanged();
   }
 
-  // Falls Pomodoro lief, sauber anhalten
   if (pomodoroState.running && pomodoroState.intervalId) {
     clearInterval(pomodoroState.intervalId);
     pomodoroState.intervalId = null;
@@ -771,14 +874,11 @@ function startCustomIndependentTimer() {
 }
 
 function pauseCustomIndependentTimer() {
-  // Erst bis genau jetzt vergangene Echtzeit verbuchen
   syncRunningTimersWithClock();
 
   customTimerState.running = false;
   customTimerState.paused = true;
   customTimerState.lastTickAt = Date.now();
-
-  // activeTaskTimer auf null setzen, damit im Pause-Zustand garantiert keine Zeit weiterläuft!
   activeTaskTimer = null;
 
   saveState();
@@ -907,6 +1007,8 @@ function updateCustomTimerUI() {
     const showConfirm = Boolean(customTimerState.active && (activeTaskTimer || customTimerState.expired || customTimerState.linkedTaskKey));
     confirmBtn.style.display = showConfirm ? 'inline-flex' : 'none';
   }
+
+  renderTimeStudioLinkedDocsPanel();
 }
 
 function getLinkedTaskDisplayText() {
@@ -941,7 +1043,6 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
   }
   updatePomodoroUI();
   updateCustomTimerUI();
-  showToast('Aufgabe ausgewählt – wähle oben Pomodoro, Zeiterfassung oder Eigenen Timer zum Starten.');
 }
 
 function startSelectedTaskPomodoro() {
@@ -1216,6 +1317,19 @@ function buildDonutArcPath(cx, cy, rOuter, rInner, startDeg, endDeg) {
   ].join(' ');
 }
 
+function getDayIndexInWeek(item, weekIdx) {
+  if (item && item.dueDate && typeof getWeekMondayDateString === 'function') {
+    const monStr = getWeekMondayDateString(weekIdx);
+    const monDate = new Date(`${monStr}T00:00:00`);
+    const dueDate = new Date(`${String(item.dueDate).slice(0, 10)}T00:00:00`);
+    if (!isNaN(monDate.getTime()) && !isNaN(dueDate.getTime())) {
+      const diffDays = Math.floor((dueDate.getTime() - monDate.getTime()) / 86400000);
+      if (diffDays >= 0 && diffDays <= 6) return diffDays;
+    }
+  }
+  return 0; // Montag als Standard
+}
+
 function renderTimeStudioView() {
   const select = document.getElementById('timeWeekSelect');
   if (!select || !appState?.weeks) return;
@@ -1227,6 +1341,7 @@ function renderTimeStudioView() {
   if (!week) return;
 
   ensureCustomTimerStudioUI();
+  ensureCheckboxAndTimeLayoutStyles();
   updateLiveClockDisplay();
   updatePomodoroUI();
   updateCustomTimerUI();
@@ -1235,6 +1350,8 @@ function renderTimeStudioView() {
   let totalTasks = 0;
   let completedTasks = 0;
   let totalWeekSec = 0;
+  const daySecTotals = [0, 0, 0, 0, 0, 0, 0];
+  const dayNames = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 
   const moduleBreakdown = appState.modules.map((mod, mIdx) => {
     const baseColor = getModuleBaseColor(mIdx);
@@ -1246,6 +1363,8 @@ function renderTimeStudioView() {
       if (item.done) completedTasks++;
       const sec = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
       const cleanText = stripModuleBracketsFromText(item.text, mod.shortName);
+      const dIdx = getDayIndexInWeek(item, selIdx);
+      daySecTotals[dIdx] += sec;
       entries.push({
         item,
         weekIdx: selIdx,
@@ -1358,6 +1477,24 @@ function renderTimeStudioView() {
       `;
     }).join('');
 
+    const maxDaySec = Math.max(1, ...daySecTotals);
+    const dayBarsHtml = dayNames.map((dName, dIdx) => {
+      const dSec = daySecTotals[dIdx];
+      const pct = Math.round((dSec / maxDaySec) * 100);
+      const barColor = getModuleBaseColor(dIdx);
+      return `
+        <div class="time-bar-row">
+          <div class="time-bar-label-row">
+            <span>${escapeHtml(dName)}</span>
+            <span>${formatDurationHM(dSec)}</span>
+          </div>
+          <div class="subtask-ratio-track">
+            <div class="subtask-ratio-fill" style="width:${pct}%; background:${barColor};"></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
     ringCard.innerHTML = `
       <div style="font-weight:800; color:var(--primary-dark); font-size:0.95rem;">
         ${escapeHtml(weekOneLine)} · Zeitverteilung
@@ -1368,6 +1505,12 @@ function renderTimeStudioView() {
       </svg>
       <div class="week-donut-total-label">⏱️ Gesamte Wochenzeit: ${formatDurationHM(totalWeekSec)}</div>
       <div class="week-type-nuance-legend">${legendHtml}</div>
+      <div class="time-bar-card">
+        <div style="font-weight:800; color:var(--primary-dark); font-size:0.86rem; margin-bottom:4px;">
+          📅 Tagesaufteilung (${escapeHtml(weekOneLine)})
+        </div>
+        ${dayBarsHtml}
+      </div>
     `;
   }
 
@@ -1420,79 +1563,117 @@ function renderTimeStudioView() {
   if (tasksHeading) tasksHeading.textContent = `📋 Aufgaben in ${weekOneLine}`;
   if (tasksCountBadge) tasksCountBadge.textContent = `${completedTasks}/${totalTasks} erledigt • ${formatDurationHM(totalWeekSec)}`;
 
-  if (!tasksContainer) return;
-  tasksContainer.innerHTML = moduleBreakdown.map(m => {
-    const itemsHtml = m.entries.length === 0
-      ? `<p style="color:var(--text-muted); font-size:0.8rem;">Keine Aufgaben in diesem Fach.</p>`
-      : `<ul class="task-list">${m.entries.map(e => {
-          const taskKey = `${e.weekIdx}::${e.shortName}::${e.itemIdx}`;
-          const isSelected = pomodoroState.linkedTaskKey === taskKey || customTimerState.linkedTaskKey === taskKey;
-          const isRunningThis = activeTaskTimer &&
-            activeTaskTimer.weekIdx === e.weekIdx &&
-            activeTaskTimer.shortName === e.shortName &&
-            activeTaskTimer.itemIdx === e.itemIdx;
-          const inProgBadge = (!e.item.done && e.item.inProgress)
-            ? `<span class="inprogress-tag">⏳ Angefangen${e.isEarlyStarted ? ` (${escapeHtml(e.sourceWeekShort)})` : ''}</span>`
-            : '';
-          const statusClass = `${e.item.done ? 'done' : (e.item.inProgress ? 'in-progress' : '')} ${(isRunningThis || isSelected) ? 'timer-running' : ''}`;
-          const attachedDocs = typeof getDocsForTask === 'function'
-            ? getDocsForTask(e.weekIdx, e.shortName, e.cleanText)
-            : [];
-          const docsHtml = (attachedDocs.length > 0 && typeof buildSingleDocChipHtml === 'function')
-            ? `<div class="task-docs-row">${attachedDocs.map((doc, dIdx) => buildSingleDocChipHtml(doc, `tm_${e.weekIdx}_${e.shortName}_${e.itemIdx}_${dIdx}`)).join('')}</div>`
-            : '';
+  if (tasksContainer) {
+    tasksContainer.innerHTML = moduleBreakdown.map(m => {
+      const itemsHtml = m.entries.length === 0
+        ? `<p style="color:var(--text-muted); font-size:0.8rem;">Keine Aufgaben in diesem Fach.</p>`
+        : `<ul class="task-list">${m.entries.map(e => {
+            const taskKey = `${e.weekIdx}::${e.shortName}::${e.itemIdx}`;
+            const isSelected = pomodoroState.linkedTaskKey === taskKey || customTimerState.linkedTaskKey === taskKey;
+            const isRunningThis = activeTaskTimer &&
+              activeTaskTimer.weekIdx === e.weekIdx &&
+              activeTaskTimer.shortName === e.shortName &&
+              activeTaskTimer.itemIdx === e.itemIdx;
+            const inProgBadge = (!e.item.done && e.item.inProgress)
+              ? `<span class="inprogress-tag">⏳ Angefangen${e.isEarlyStarted ? ` (${escapeHtml(e.sourceWeekShort)})` : ''}</span>`
+              : '';
+            const statusClass = `${e.item.done ? 'done' : (e.item.inProgress ? 'in-progress' : '')} ${(isRunningThis || isSelected) ? 'timer-running' : ''}`;
 
-          return `
-            <li class="task-item ${statusClass}">
-              <div class="task-main-row">
-                <input type="checkbox" class="task-checkbox" ${e.item.done ? 'checked' : ''} onchange="toggleTaskDone(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx})">
-                <span class="task-text" onclick="toggleTaskDone(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx})">
-                  ${escapeHtml(e.cleanText)} ${inProgBadge}
-                  <span class="task-time-badge">⏱️ ${formatDurationHM(e.sec)}</span>
-                </span>
-              </div>
-              ${docsHtml}
-              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:4px;">
-                <button type="button"
-                        class="btn ${isSelected ? 'btn-primary' : 'btn-outline'} btn-sm"
-                        onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
-                  🍅 Pomodoro wählen
-                </button>
-                <button type="button"
-                        class="btn btn-outline btn-sm"
-                        onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'stopwatch')">
-                  ⏱️ Zeit wählen
-                </button>
-                <button type="button"
-                        class="btn ${customTimerState.linkedTaskKey === taskKey ? 'btn-primary' : 'btn-outline'} btn-sm"
-                        onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'custom_timer')">
-                  ⏳ Timer wählen
-                </button>
-                <button type="button"
-                        class="btn btn-outline btn-sm"
-                        onclick="openEditTaskTimeModal(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event)">
-                  ✏️ Bearbeiten
-                </button>
-                <button type="button"
-                        class="btn btn-danger-outline btn-sm"
-                        onclick="resetSingleTaskTime(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event)">
-                  ↺ 0
-                </button>
-              </div>
-            </li>
-          `;
-        }).join('')}</ul>`;
+            return `
+              <li class="task-item ${statusClass}">
+                <div class="task-main-row">
+                  <input type="checkbox" class="task-checkbox" ${e.item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx})">
+                  <span class="task-text" onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
+                    ${escapeHtml(e.cleanText)} ${inProgBadge}
+                    <span class="task-time-badge">⏱️ ${formatDurationHM(e.sec)}</span>
+                  </span>
+                  <button type="button"
+                          class="btn btn-outline btn-sm"
+                          onclick="openEditTaskTimeModal(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event)">
+                    ✏️
+                  </button>
+                  <button type="button"
+                          class="btn btn-danger-outline btn-sm"
+                          onclick="resetSingleTaskTime(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event)">
+                    ↺ 0
+                  </button>
+                </div>
+              </li>
+            `;
+          }).join('')}</ul>`;
 
-    return `
-      <div class="module-focus-card" style="margin-bottom:0; border-left-color:${m.color};">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <h4 style="margin-bottom:0;">${escapeHtml(m.shortName)} – ${escapeHtml(m.fullName)}</h4>
-          <span style="font-size:0.75rem; font-weight:700; color:var(--primary-dark);">⏱️ ${formatDurationHM(m.sec)}</span>
+      return `
+        <div class="module-focus-card" style="margin-bottom:0; border-left-color:${m.color};">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+            <h4 style="margin-bottom:0;">${escapeHtml(m.shortName)} – ${escapeHtml(m.fullName)}</h4>
+            <span style="font-size:0.75rem; font-weight:700; color:var(--primary-dark);">⏱️ ${formatDurationHM(m.sec)}</span>
+          </div>
+          ${itemsHtml}
         </div>
-        ${itemsHtml}
-      </div>
-    `;
-  }).join('');
+      `;
+    }).join('');
+  }
+
+  // Ganz unten in der Zeiterfassungsansicht: Übersicht aller Wochen mit erfasster Zeit als Balkendiagramme
+  const viewTimeEl = document.getElementById('viewTime');
+  if (viewTimeEl) {
+    let bottomOverviewEl = document.getElementById('timeStudioAllTrackedWeeksOverview');
+    if (!bottomOverviewEl) {
+      bottomOverviewEl = document.createElement('div');
+      bottomOverviewEl.id = 'timeStudioAllTrackedWeeksOverview';
+      bottomOverviewEl.className = 'time-bar-card';
+      bottomOverviewEl.style.marginTop = '18px';
+      viewTimeEl.appendChild(bottomOverviewEl);
+    }
+
+    const trackedWeeks = [];
+    appState.weeks.forEach((w, wIdx) => {
+      let wSec = 0;
+      appState.modules.forEach(mod => {
+        (w.cells?.[mod.shortName] || []).forEach((it, iIdx) => {
+          wSec += getTaskElapsedSeconds(it, wIdx, mod.shortName, iIdx);
+        });
+      });
+      if (wSec > 0) {
+        trackedWeeks.push({
+          weekIdx: wIdx,
+          label: w.weekLabel.replace(/\n/g, ' '),
+          sec: wSec
+        });
+      }
+    });
+
+    if (trackedWeeks.length === 0) {
+      bottomOverviewEl.innerHTML = `
+        <div style="font-weight:800; color:var(--primary-dark); font-size:0.92rem;">📊 Wochenübersicht (erfasste Zeiten)</div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:6px;">Noch in keiner Woche Zeit erfasst.</p>
+      `;
+    } else {
+      const maxWeekSec = Math.max(1, ...trackedWeeks.map(x => x.sec));
+      const weekBarsHtml = trackedWeeks.map((tw, idx) => {
+        const pct = Math.round((tw.sec / maxWeekSec) * 100);
+        const barColor = getModuleBaseColor(idx);
+        return `
+          <div class="time-bar-row">
+            <div class="time-bar-label-row">
+              <span>${escapeHtml(tw.label)}</span>
+              <span>${formatDurationHM(tw.sec)}</span>
+            </div>
+            <div class="subtask-ratio-track">
+              <div class="subtask-ratio-fill" style="width:${pct}%; background:${barColor};"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      bottomOverviewEl.innerHTML = `
+        <div style="font-weight:800; color:var(--primary-dark); font-size:0.92rem; margin-bottom:4px;">
+          📊 Wochenübersicht aller Wochen mit Zeiterfassung (${trackedWeeks.length})
+        </div>
+        ${weekBarsHtml}
+      `;
+    }
+  }
 }
 
 function switchTab(tabName) {
@@ -1597,17 +1778,14 @@ function buildTaskActionMenuHtml(wIdx, shortName, idx, item, prefix = 'tbl') {
     activeTaskTimer.weekIdx === wIdx &&
     activeTaskTimer.shortName === shortName &&
     activeTaskTimer.itemIdx === idx;
-  const timerLabel = isTrackingThis ? '⏹️ Aufzeichnung stoppen' : '⏱️ Zeiterfassung auswählen';
+  const timerLabel = isTrackingThis ? '⏹️ Aufzeichnung stoppen' : '⏱️ Zeiterfassung öffnen';
 
   return `
-    <div class="task-menu-wrapper">
+    <div class="task-menu-wrapper" onclick="event.stopPropagation();">
       <button type="button" class="task-menu-btn" title="Optionen" onclick="toggleTaskActionMenu(event, '${escapeAttr(menuId)}')">⋮</button>
       <div class="task-dropdown-menu" id="${escapeAttr(menuId)}" onclick="event.stopPropagation()">
         <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, 'pomodoro')">
-          <span>🍅</span> <span>Pomodoro für Aufgabe wählen</span>
-        </button>
-        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); ${isTrackingThis ? `pausePomodoroTimer(true)` : `prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, 'stopwatch')`}">
-          <span>${timerLabel}</span>
+          <span>⏱️</span> <span>${timerLabel}</span>
         </button>
         <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); openEditTaskTimeModal(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event)">
           <span>✏️⏱️</span> <span>Zeit bearbeiten / zurücksetzen</span>
@@ -1866,22 +2044,10 @@ function renderTable(stats) {
                   ondrop="handleTaskDropOnItem(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
                 <div class="task-main-row">
                   <span class="drag-handle" title="Ziehen zum Verschieben (nimmt angehängte Dateien automatisch mit!)">⠿</span>
-                  <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                  <span class="task-text" onclick="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+                  <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+                  <span class="task-text" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
                     ${escapeHtml(cleanItemText)} ${inProgBadge} ${badgeHtml} ${timeBadgeHtml}
                   </span>
-                  <button type="button"
-                          class="task-timer-btn ${isRunningThis ? 'active' : ''}"
-                          title="Pomodoro für Aufgabe auswählen"
-                          onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
-                    🍅
-                  </button>
-                  <button type="button"
-                          class="task-timer-btn"
-                          title="Zeiterfassung für Aufgabe auswählen"
-                          onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'stopwatch')">
-                    ⏱️
-                  </button>
                   ${actionMenuHtml}
                 </div>
                 ${docsChipsHtml}
@@ -2199,16 +2365,10 @@ function renderFocusView() {
             ondragleave="handleTaskDragLeaveItem(event)"
             ondrop="handleTaskDropOnItem(event, ${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
           <div class="task-main-row">
-            <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onchange="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-            <span class="task-text" onclick="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+            <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+            <span class="task-text" onclick="prepareTaskInTimeStudio(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
               ${escapeHtml(cleanItemText)} ${inProgBadge} ${timeBadge}
             </span>
-            <button type="button"
-                    class="task-timer-btn ${isRunningThis ? 'active' : ''}"
-                    title="Pomodoro für Aufgabe auswählen"
-                    onclick="prepareTaskInTimeStudio(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
-              🍅
-            </button>
             ${actionMenuHtml}
           </div>
           ${docsChipsHtml}
@@ -2254,16 +2414,10 @@ function renderFocusView() {
           return `
             <li class="task-item ${item.inProgress ? 'in-progress' : ''}">
               <div class="task-main-row">
-                <input type="checkbox" class="task-checkbox" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                <span class="task-text" onclick="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+                <input type="checkbox" class="task-checkbox" onclick="event.stopPropagation();" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
+                <span class="task-text" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
                   ${escapeHtml(cleanItemText)} ${item.inProgress ? '<span class="inprogress-tag">⏳ Angefangen</span>' : ''}
                 </span>
-                <button type="button"
-                        class="task-timer-btn"
-                        title="Pomodoro für Aufgabe auswählen"
-                        onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
-                  🍅
-                </button>
               </div>
               ${docsChipsHtml}
             </li>
