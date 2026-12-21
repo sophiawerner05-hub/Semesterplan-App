@@ -670,38 +670,43 @@
   </div>
 
   <div class="modal-backdrop" id="editTaskTimeModal">
-    <div class="modal">
-      <div class="modal-header">
-        <h3>⏱️ Zeiterfassung bearbeiten / zurücksetzen</h3>
-        <button class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
-      </div>
-      <div class="modal-body">
-        <input type="hidden" id="timeEditWeekIdx" value="">
-        <input type="hidden" id="timeEditShortName" value="">
-        <input type="hidden" id="timeEditItemIdx" value="">
-        <p class="modal-hint" id="timeEditTaskLabel"></p>
-        <div class="form-grid">
-          <div class="form-group">
-            <label for="timeEditHoursInput">Stunden</label>
-            <input type="number" id="timeEditHoursInput" min="0" max="999" value="0">
-          </div>
-          <div class="form-group">
-            <label for="timeEditMinutesInput">Minuten</label>
-            <input type="number" id="timeEditMinutesInput" min="0" max="59" value="0">
-          </div>
-          <div class="form-group">
-            <label for="timeEditSecondsInput">Sekunden</label>
-            <input type="number" id="timeEditSecondsInput" min="0" max="59" value="0">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>⏱️ Zeiterfassung bearbeiten / zurücksetzen</h3>
+          <button class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="timeEditWeekIdx" value="">
+          <input type="hidden" id="timeEditShortName" value="">
+          <input type="hidden" id="timeEditItemIdx" value="">
+          <input type="hidden" id="timeEditOrigDate" value="">
+          <p class="modal-hint" id="timeEditTaskLabel"></p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="timeEditDateInput">Datum (Lernzeit-Tag)</label>
+              <input type="date" id="timeEditDateInput">
+            </div>
+            <div class="form-group">
+              <label for="timeEditHoursInput">Stunden</label>
+              <input type="number" id="timeEditHoursInput" min="0" max="999" value="0">
+            </div>
+            <div class="form-group">
+              <label for="timeEditMinutesInput">Minuten</label>
+              <input type="number" id="timeEditMinutesInput" min="0" max="59" value="0">
+            </div>
+            <div class="form-group">
+              <label for="timeEditSecondsInput">Sekunden</label>
+              <input type="number" id="timeEditSecondsInput" min="0" max="59" value="0">
+            </div>
           </div>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Auf 0 zurücksetzen</button>
-        <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
-        <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Auf 0 zurücksetzen</button>
+          <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
+          <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
+        </div>
       </div>
     </div>
-  </div>
 
   <div id="toast" class="toast"></div>
 
