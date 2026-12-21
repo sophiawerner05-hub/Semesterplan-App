@@ -673,7 +673,7 @@
       <div class="modal">
         <div class="modal-header">
           <h3>⏱️ Zeiterfassung bearbeiten / zurücksetzen</h3>
-          <button class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
+          <button class="modal-close" onclick="hideEditTaskTimeModalDialog()">&times;</button>
         </div>
         <div class="modal-body">
           <input type="hidden" id="timeEditWeekIdx" value="">
@@ -702,7 +702,7 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Auf 0 zurücksetzen</button>
-          <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
+          <button type="button" class="btn btn-outline" onclick="hideEditTaskTimeModalDialog()">Abbrechen</button>
           <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
         </div>
       </div>
