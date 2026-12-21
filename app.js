@@ -16,6 +16,14 @@ var lastDayArrowClickTime = 0;
 var lastDayArrowClickDir = 0;
 var dayArrowSingleClickTimer = null;
 
+var tabScrollPositions = {
+  table: 0,
+  time: 0,
+  focus: 0,
+  docs: 0,
+  email: 0
+};
+
 const POMODORO_PRESETS = {
   '25_5':  { label: '25 / 5 Min. (Klassisch)',   focusMin: 25, shortMin: 5,  longMin: 15 },
   '50_10': { label: '50 / 10 Min. (Deep Work)',  focusMin: 50, shortMin: 10, longMin: 20 },
@@ -67,6 +75,88 @@ function getTaskVisualStatusClass(weekIdx, item) {
   return classes.join(' ');
 }
 
+/* =========================================================
+   UNABHÄNGIGES SCROLL-MANAGEMENT PRO ANSICHT
+   ========================================================= */
+function getScrollableAncestors() {
+  const set = new Set();
+  if (document.scrollingElement) set.add(document.scrollingElement);
+  if (document.documentElement) set.add(document.documentElement);
+  if (document.body) set.add(document.body);
+
+  ['main', '.container', '.app-shell', '#app', '#viewTime', '#viewTable', '#viewFocus', '#viewDocs', '#viewEmail'].forEach(sel => {
+    const el = document.querySelector(sel);
+    if (el) set.add(el);
+  });
+
+  let node = document.getElementById('viewTime');
+  while (node && node !== document.body) {
+    set.add(node);
+    node = node.parentElement;
+  }
+  return Array.from(set);
+}
+
+function getAppScrollTop() {
+  if (typeof window.scrollY === 'number' && window.scrollY > 0) {
+    return Math.round(window.scrollY);
+  }
+  if (document.scrollingElement && document.scrollingElement.scrollTop > 0) {
+    return Math.round(document.scrollingElement.scrollTop);
+  }
+  const containers = getScrollableAncestors();
+  for (const el of containers) {
+    if (el && typeof el.scrollTop === 'number' && el.scrollTop > 0) {
+      return Math.round(el.scrollTop);
+    }
+  }
+  return 0;
+}
+
+function setAppScrollTop(targetY = 0) {
+  const y = Math.max(0, Math.round(Number(targetY) || 0));
+  const applyNow = () => {
+    const htmlEl = document.documentElement;
+    const prevBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
+    if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
+
+    try {
+      window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+    } catch (e) {
+      window.scrollTo(0, y);
+    }
+
+    if (document.scrollingElement) document.scrollingElement.scrollTop = y;
+    if (document.documentElement) document.documentElement.scrollTop = y;
+    if (document.body) document.body.scrollTop = y;
+
+    getScrollableAncestors().forEach(el => {
+      if (el !== document.documentElement && el !== document.body && el !== document.scrollingElement) {
+        if (typeof el.scrollTop === 'number') {
+          el.scrollTop = y === 0 ? 0 : el.scrollTop;
+        }
+      }
+    });
+
+    if (htmlEl) htmlEl.style.scrollBehavior = prevBehavior;
+  };
+
+  applyNow();
+  requestAnimationFrame(() => {
+    applyNow();
+    requestAnimationFrame(applyNow);
+  });
+  setTimeout(applyNow, 60);
+  setTimeout(applyNow, 180);
+}
+
+function scrollAppToTop() {
+  if (currentTab && Object.prototype.hasOwnProperty.call(tabScrollPositions, currentTab)) {
+    tabScrollPositions[currentTab] = 0;
+  }
+  setAppScrollTop(0);
+}
+
 async function initApp() {
   showLoading('Lade Semesterplan & Dokumente...');
   try {
@@ -90,8 +180,8 @@ async function initApp() {
     ensureCustomTimerStudioUI();
     ensureCheckboxAndTimeLayoutStyles();
     syncCustomTimerInputsFromState();
-    updatePomodoroUI();
-    updateCustomTimerUI();
+    updatePomodoroUI(false);
+    updateCustomTimerUI(false);
     updateLiveClockDisplay();
     updateStickyOffsets();
     updateLiveTrackingBanner();
@@ -109,12 +199,18 @@ async function initApp() {
       updateLiveTrackingBanner();
     });
 
+    window.addEventListener('scroll', () => {
+      if (currentTab && Object.prototype.hasOwnProperty.call(tabScrollPositions, currentTab)) {
+        tabScrollPositions[currentTab] = getAppScrollTop();
+      }
+    }, { passive: true });
+
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
         syncRunningTimersWithClock();
         updateLiveClockDisplay();
-        updatePomodoroUI();
-        updateCustomTimerUI();
+        updatePomodoroUI(true);
+        updateCustomTimerUI(true);
         updateLiveTrackingBanner();
         if (currentTab === 'time' || currentTab === 'table' || currentTab === 'focus') {
           renderAll();
@@ -142,37 +238,14 @@ async function initApp() {
   }
 }
 
-function scrollAppToTop() {
-  const scrollNow = () => {
-    try {
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    } catch (e) {
-      window.scrollTo(0, 0);
-    }
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-
-    const mainEl = document.querySelector('main');
-    if (mainEl) mainEl.scrollTop = 0;
-
-    const containerEl = document.querySelector('.container');
-    if (containerEl) containerEl.scrollTop = 0;
-
-    const viewTime = document.getElementById('viewTime');
-    if (viewTime) viewTime.scrollTop = 0;
-  };
-
-  scrollNow();
-  requestAnimationFrame(scrollNow);
-  setTimeout(scrollNow, 50);
-  setTimeout(scrollNow, 150);
-}
-
 function ensureCheckboxAndTimeLayoutStyles() {
   if (document.getElementById('customTaskCheckboxAndTimeStyles')) return;
   const style = document.createElement('style');
   style.id = 'customTaskCheckboxAndTimeStyles';
   style.textContent = `
+    html, body, #viewTime, #viewTable, #viewFocus, #viewDocs, #viewEmail {
+      overflow-anchor: none !important;
+    }
     .task-item input.task-checkbox {
       width: 22px;
       height: 22px;
@@ -182,6 +255,7 @@ function ensureCheckboxAndTimeLayoutStyles() {
       accent-color: var(--primary, #C66A7A);
       margin-right: 6px;
     }
+    .task-item .task-main-row,
     .task-item .task-text {
       cursor: pointer;
     }
@@ -623,6 +697,18 @@ function updateLiveTrackingBanner() {
   }
 }
 
+function updateLiveTaskTimeBadgesInPlace() {
+  if (!activeTaskTimer || !appState?.weeks) return;
+  const { weekIdx, shortName, itemIdx } = activeTaskTimer;
+  const item = appState.weeks[weekIdx]?.cells?.[shortName]?.[itemIdx];
+  if (!item) return;
+  const sec = getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx);
+  const key = `${weekIdx}::${shortName}::${itemIdx}`;
+  document.querySelectorAll(`[data-live-task-time="${CSS.escape(key)}"]`).forEach(el => {
+    el.textContent = `⏱️ ${formatDurationHM(sec)}`;
+  });
+}
+
 function startTaskTimerTicker() {
   if (taskTimerTickerId) clearInterval(taskTimerTickerId);
   updateLiveClockDisplay();
@@ -631,9 +717,10 @@ function startTaskTimerTicker() {
     syncRunningTimersWithClock();
     updateLiveClockDisplay();
     updateLiveTrackingBanner();
-    const isModalOpen = Boolean(document.querySelector('.modal-backdrop.open'));
-    if (!isModalOpen && (activeTaskTimer || pomodoroState.running || customTimerState.active) && (currentTab === 'table' || currentTab === 'time' || currentTab === 'focus')) {
-      renderAll();
+    if (activeTaskTimer || pomodoroState.running || customTimerState.active) {
+      updatePomodoroUI(true);
+      updateCustomTimerUI(true);
+      updateLiveTaskTimeBadgesInPlace();
     }
   }, 1000);
 }
@@ -773,8 +860,8 @@ function saveEditedTaskTime() {
   saveState();
   closeModal('editTaskTimeModal');
   renderAll();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   showToast(`⏱️ Zeit aktualisiert: ${formatDurationHM(item.elapsedSec)}`);
 }
@@ -1010,7 +1097,7 @@ function onCustomTimerInputsChanged() {
     customTimerState.remainingSec = total;
     customTimerState.overtimeSec = 0;
   }
-  updateCustomTimerUI();
+  updateCustomTimerUI(true);
 }
 
 function adjustCustomTimerMinutes(deltaMin) {
@@ -1022,7 +1109,7 @@ function adjustCustomTimerMinutes(deltaMin) {
     customTimerState.overtimeSec = 0;
   }
   syncCustomTimerInputsFromState();
-  updateCustomTimerUI();
+  updateCustomTimerUI(true);
 }
 
 function clearCustomTimerTask() {
@@ -1030,8 +1117,7 @@ function clearCustomTimerTask() {
   if (activeTaskTimer && trackingMode === 'custom_timer') {
     activeTaskTimer = null;
   }
-  updateCustomTimerUI();
-  renderTimeStudioLinkedDocsPanel();
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   renderAll();
   showToast('Aufgabenbezug für eigenen Timer entfernt (läuft frei).');
@@ -1083,8 +1169,8 @@ function startCustomIndependentTimer() {
   }
 
   saveState();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   renderAll();
   showToast('⏳ Eigener Timer läuft!');
@@ -1099,7 +1185,7 @@ function pauseCustomIndependentTimer() {
   activeTaskTimer = null;
 
   saveState();
-  updateCustomTimerUI();
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   renderAll();
   showToast('⏸️ Timer & Zeiterfassung pausiert.');
@@ -1123,8 +1209,8 @@ function confirmStopTaskWorkFromCustomTimer() {
 
   saveState();
   syncCustomTimerInputsFromState();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   renderAll();
   showToast('✅ Arbeit an Aufgabe bestätigt & beendet.');
@@ -1146,13 +1232,13 @@ function resetCustomIndependentTimer() {
 
   saveState();
   syncCustomTimerInputsFromState();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   renderAll();
 }
 
-function updateCustomTimerUI() {
+function updateCustomTimerUI(isTick = false) {
   ensureCustomTimerStudioUI();
 
   const pomoSvg = document.getElementById('pomodoroFillSvg');
@@ -1225,7 +1311,9 @@ function updateCustomTimerUI() {
     confirmBtn.style.display = showConfirm ? 'inline-flex' : 'none';
   }
 
-  renderTimeStudioLinkedDocsPanel();
+  if (!isTick) {
+    renderTimeStudioLinkedDocsPanel();
+  }
 }
 
 function getLinkedTaskDisplayText() {
@@ -1235,6 +1323,9 @@ function getLinkedTaskDisplayText() {
 
 function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMode = 'pomodoro') {
   if (event) {
+    if (event.target && event.target.closest('button, input, a, .task-menu-wrapper, .drag-handle')) {
+      return;
+    }
     event.stopPropagation();
     event.preventDefault();
   }
@@ -1254,13 +1345,14 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
   if (tSel) tSel.value = String(weekIdx);
 
   if (currentTab !== 'time') {
-    switchTab('time');
+    switchTab('time', { forceTop: true });
   } else {
     renderAll();
+    updatePomodoroUI(false);
+    updateCustomTimerUI(false);
+    tabScrollPositions.time = 0;
+    setAppScrollTop(0);
   }
-  updatePomodoroUI();
-  updateCustomTimerUI();
-  scrollAppToTop();
 }
 
 function startSelectedTaskPomodoro() {
@@ -1294,8 +1386,8 @@ function startSelectedTaskPomodoro() {
 
   saveState();
   renderAll();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   showToast(`🍅 Pomodoro für „${stripModuleBracketsFromText(item.text, sName)}“ gestartet.`);
 }
@@ -1325,8 +1417,8 @@ function startSelectedTaskStopwatch() {
   activeTaskTimer = { weekIdx: wIdx, shortName: sName, itemIdx: iIdx, startedAt: Date.now() };
   saveState();
   renderAll();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
   showToast(`⏱️ Zeiterfassung für „${stripModuleBracketsFromText(item.text, sName)}“ gestartet.`);
 }
@@ -1348,7 +1440,7 @@ function setPomodoroPreset(presetKey) {
     const el = document.getElementById(id);
     if (el) el.value = presetKey;
   });
-  updatePomodoroUI();
+  updatePomodoroUI(true);
   updateLiveTrackingBanner();
 }
 
@@ -1356,7 +1448,7 @@ function setPomodoroMode(mode) {
   pausePomodoroTimer(false);
   pomodoroState.mode = mode;
   pomodoroState.remainingSec = getPresetTotalSeconds();
-  updatePomodoroUI();
+  updatePomodoroUI(true);
   updateLiveTrackingBanner();
 }
 
@@ -1397,8 +1489,8 @@ function pausePomodoroTimer(showMsg = true) {
     }
   }
   trackingMode = 'none';
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
 }
 
@@ -1406,7 +1498,7 @@ function resetPomodoroTimer() {
   setPomodoroMode(pomodoroState.mode);
 }
 
-function updatePomodoroUI() {
+function updatePomodoroUI(isTick = false) {
   const m = String(Math.floor(pomodoroState.remainingSec / 60)).padStart(2, '0');
   const s = String(pomodoroState.remainingSec % 60).padStart(2, '0');
   const timeFormatted = `${m}:${s}`;
@@ -1479,7 +1571,7 @@ function updatePomodoroUI() {
     stElapsedInfo.innerHTML = `<span>⏱️ Arbeitszeit an Aufgabe: ${formatDurationHM(currentTaskSec)}</span><span>${escapeHtml(modeInfo)}</span>`;
   }
 
-  updateCustomTimerUI();
+  updateCustomTimerUI(isTick);
 
   ['pomodoroPresetSelect', 'studioPomoPresetSelect'].forEach(id => {
     const el = document.getElementById(id);
@@ -1590,8 +1682,8 @@ function renderTimeStudioView() {
   ensureCustomTimerStudioUI();
   ensureCheckboxAndTimeLayoutStyles();
   updateLiveClockDisplay();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
 
   let totalTasks = 0;
@@ -1847,11 +1939,11 @@ function renderTimeStudioView() {
 
             return `
               <li class="task-item ${statusClass}">
-                <div class="task-main-row">
+                <div class="task-main-row" onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
                   <input type="checkbox" class="task-checkbox" ${e.item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx})">
-                  <span class="task-text" onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
+                  <span class="task-text">
                     ${escapeHtml(e.cleanText)} ${inProgBadge}
-                    <span class="task-time-badge">⏱️ ${formatDurationHM(e.sec)}</span>
+                    <span class="task-time-badge" data-live-task-time="${escapeAttr(taskKey)}">⏱️ ${formatDurationHM(e.sec)}</span>
                   </span>
                   <button type="button"
                           class="btn btn-outline btn-sm"
@@ -1936,7 +2028,12 @@ function renderTimeStudioView() {
   }
 }
 
-function switchTab(tabName) {
+function switchTab(tabName, options = {}) {
+  const prevTab = currentTab;
+  if (prevTab && prevTab !== tabName && Object.prototype.hasOwnProperty.call(tabScrollPositions, prevTab)) {
+    tabScrollPositions[prevTab] = getAppScrollTop();
+  }
+
   currentTab = tabName;
   const isDocsView = (tabName === 'docs');
   const isTimeView = (tabName === 'time');
@@ -1971,9 +2068,14 @@ function switchTab(tabName) {
 
   updateStickyOffsets();
   renderAll();
-  if (isDocsView || isTimeView) {
-    scrollAppToTop();
+
+  const targetY = options.forceTop
+    ? 0
+    : (Object.prototype.hasOwnProperty.call(tabScrollPositions, tabName) ? tabScrollPositions[tabName] : 0);
+  if (options.forceTop && Object.prototype.hasOwnProperty.call(tabScrollPositions, tabName)) {
+    tabScrollPositions[tabName] = 0;
   }
+  setAppScrollTop(targetY);
 }
 
 function openModuleDocsDirectly(shortName, event) {
@@ -1983,7 +2085,7 @@ function openModuleDocsDirectly(shortName, event) {
   }
   const sel = document.getElementById('docsModuleFilter');
   if (sel) sel.value = shortName;
-  switchTab('docs');
+  switchTab('docs', { forceTop: true });
 }
 
 function setModuleFilter(shortName) {
@@ -2044,7 +2146,7 @@ function buildTaskActionMenuHtml(wIdx, shortName, idx, item, prefix = 'tbl') {
     <div class="task-menu-wrapper" onclick="event.stopPropagation();">
       <button type="button" class="task-menu-btn" title="Optionen" onclick="toggleTaskActionMenu(event, '${escapeAttr(menuId)}')">⋮</button>
       <div class="task-dropdown-menu" id="${escapeAttr(menuId)}" onclick="event.stopPropagation()">
-        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event, 'pomodoro')">
+        <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(shortName)}', ${idx}, null, 'pomodoro')">
           <span>⏱️</span> <span>${timerLabel}</span>
         </button>
         <button type="button" class="task-menu-item" onclick="closeAllTaskActionMenus(); openEditTaskTimeModal(${wIdx}, '${escapeAttr(shortName)}', ${idx}, event)">
@@ -2076,8 +2178,8 @@ function buildTaskActionMenuHtml(wIdx, shortName, idx, item, prefix = 'tbl') {
 function renderAll() {
   if (!appState) return;
   const stats = calculateStats();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveClockDisplay();
   updateLiveTrackingBanner();
 
@@ -2108,7 +2210,7 @@ function renderDashboard(stats) {
 
   const cw = stats.currentWeekStats;
   const currentWeekCardHtml = cw ? `
-    <div class="current-week-progress-card" onclick="switchTab('time')" title="Klicken für Zeiterfassung, Pomodoro & Wochenkreis">
+    <div class="current-week-progress-card" onclick="switchTab('time', { forceTop: true })" title="Klicken für Zeiterfassung, Pomodoro & Wochenkreis">
       <div class="cw-ring" style="--cw-pct: ${cw.pct};">
         <span>${cw.pct}%</span>
       </div>
@@ -2276,8 +2378,9 @@ function renderTable(stats) {
               activeTaskTimer.weekIdx === wIdx &&
               activeTaskTimer.shortName === mod.shortName &&
               activeTaskTimer.itemIdx === idx;
+            const taskKey = `${wIdx}::${mod.shortName}::${idx}`;
             const timeBadgeHtml = elapsedSec > 0
-              ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>`
+              ? `<span class="task-time-badge" data-live-task-time="${escapeAttr(taskKey)}">⏱️ ${formatDurationHM(elapsedSec)}</span>`
               : '';
             const statusCls = getTaskVisualStatusClass(wIdx, item);
             const statusClass = `${statusCls} ${isRunningThis ? 'timer-running' : ''}`;
@@ -2303,10 +2406,10 @@ function renderTable(stats) {
                   ondragover="handleTaskDragOverItem(event)"
                   ondragleave="handleTaskDragLeaveItem(event)"
                   ondrop="handleTaskDropOnItem(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                <div class="task-main-row">
-                  <span class="drag-handle" title="Ziehen zum Verschieben (nimmt angehängte Dateien automatisch mit!)">⠿</span>
+                <div class="task-main-row" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+                  <span class="drag-handle" onclick="event.stopPropagation();" title="Ziehen zum Verschieben (nimmt angehängte Dateien automatisch mit!)">⠿</span>
                   <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                  <span class="task-text" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+                  <span class="task-text">
                     ${escapeHtml(cleanItemText)} ${inProgBadge} ${badgeHtml} ${timeBadgeHtml}
                   </span>
                   ${actionMenuHtml}
@@ -2610,7 +2713,10 @@ function renderFocusView() {
       const statusClass = getTaskVisualStatusClass(selIdx, item);
       const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
       const elapsedSec = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
-      const timeBadge = elapsedSec > 0 ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>` : '';
+      const taskKey = `${selIdx}::${mod.shortName}::${idx}`;
+      const timeBadge = elapsedSec > 0
+        ? `<span class="task-time-badge" data-live-task-time="${escapeAttr(taskKey)}">⏱️ ${formatDurationHM(elapsedSec)}</span>`
+        : '';
       const isRunningThis = activeTaskTimer &&
         activeTaskTimer.weekIdx === selIdx &&
         activeTaskTimer.shortName === mod.shortName &&
@@ -2625,9 +2731,9 @@ function renderFocusView() {
             ondragover="handleTaskDragOverItem(event)"
             ondragleave="handleTaskDragLeaveItem(event)"
             ondrop="handleTaskDropOnItem(event, ${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-          <div class="task-main-row">
+          <div class="task-main-row" onclick="prepareTaskInTimeStudio(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
             <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-            <span class="task-text" onclick="prepareTaskInTimeStudio(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+            <span class="task-text">
               ${escapeHtml(cleanItemText)} ${inProgBadge} ${timeBadge}
             </span>
             ${actionMenuHtml}
@@ -2675,9 +2781,9 @@ function renderFocusView() {
           const statusCls = getTaskVisualStatusClass(wIdx, item);
           return `
             <li class="task-item ${statusCls}">
-              <div class="task-main-row">
+              <div class="task-main-row" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
                 <input type="checkbox" class="task-checkbox" onclick="event.stopPropagation();" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                <span class="task-text" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+                <span class="task-text">
                   ${escapeHtml(cleanItemText)} ${item.inProgress ? '<span class="inprogress-tag">⏳ Angefangen</span>' : ''}
                 </span>
               </div>
@@ -2751,8 +2857,8 @@ function toggleTaskDone(weekIdx, shortName, itemIdx) {
   if (item.done) item.inProgress = false;
   saveState();
   renderAll();
-  updatePomodoroUI();
-  updateCustomTimerUI();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
   updateLiveTrackingBanner();
 
   if (stoppedTracking) {
