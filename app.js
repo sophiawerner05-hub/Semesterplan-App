@@ -141,6 +141,52 @@ function setAppScrollTop(targetY = 0, lockDuringRestore = true) {
   }
 }
 
+function getTimeStudioCardScrollTarget() {
+  const studioCard = document.querySelector('#viewTime .pomodoro-studio-card');
+  if (!studioCard) return 0;
+
+  const toolbarEl = document.getElementById('mainToolbar');
+  const headerEl = document.getElementById('appMainHeader') || document.querySelector('header');
+  const bannerEl = document.getElementById('liveTrackingStickyBar');
+
+  let stickyBottom = 0;
+  if (toolbarEl && toolbarEl.getBoundingClientRect().height > 0) {
+    stickyBottom = toolbarEl.getBoundingClientRect().bottom;
+  } else {
+    if (headerEl) stickyBottom += headerEl.getBoundingClientRect().height;
+    if (bannerEl && bannerEl.classList.contains('active')) {
+      stickyBottom += bannerEl.getBoundingClientRect().height;
+    }
+  }
+
+  const cardDocTop = studioCard.getBoundingClientRect().top + getAppScrollTop();
+  return Math.max(0, Math.round(cardDocTop - stickyBottom - 12));
+}
+
+function scrollToTimeStudioCard() {
+  isRestoringTabScroll = true;
+  if (tabScrollUnlockTimer) clearTimeout(tabScrollUnlockTimer);
+
+  const alignNow = () => {
+    const targetY = getTimeStudioCardScrollTarget();
+    tabScrollPositions.time = targetY;
+    applyScrollPositionImmediate(targetY);
+  };
+
+  alignNow();
+  requestAnimationFrame(() => {
+    alignNow();
+    requestAnimationFrame(alignNow);
+  });
+  setTimeout(alignNow, 60);
+  setTimeout(alignNow, 180);
+
+  tabScrollUnlockTimer = setTimeout(() => {
+    isRestoringTabScroll = false;
+    tabScrollUnlockTimer = null;
+  }, 300);
+}
+
 function scrollAppToTop() {
   if (currentTab && Object.prototype.hasOwnProperty.call(tabScrollPositions, currentTab)) {
     tabScrollPositions[currentTab] = 0;
@@ -1343,15 +1389,14 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
 
   try {
     if (currentTab !== 'time') {
-      switchTab('time', { forceTop: true });
+      switchTab('time', { focusStudioCard: true });
     } else {
       renderAll();
       updatePomodoroUI(false);
       updateCustomTimerUI(false);
     }
   } finally {
-    tabScrollPositions.time = 0;
-    setAppScrollTop(0, true);
+    scrollToTimeStudioCard();
   }
 
   const cleanTxt = stripModuleBracketsFromText(item.text, shortName);
@@ -2086,7 +2131,11 @@ function switchTab(tabName, options = {}) {
 
   updateStickyOffsets();
   renderAll();
-  setAppScrollTop(targetY, true);
+  if (options.focusStudioCard && isTimeView) {
+    scrollToTimeStudioCard();
+  } else {
+    setAppScrollTop(targetY, true);
+  }
 }
 
 function openModuleDocsDirectly(shortName, event) {
@@ -2221,7 +2270,7 @@ function renderDashboard(stats) {
 
   const cw = stats.currentWeekStats;
   const currentWeekCardHtml = cw ? `
-    <div class="current-week-progress-card" onclick="switchTab('time', { forceTop: true })" title="Klicken für Zeiterfassung, Pomodoro & Wochenkreis">
+    <div class="current-week-progress-card" onclick="switchTab('time', { focusStudioCard: true })" title="Klicken für Zeiterfassung, Pomodoro & Wochenkreis">
       <div class="cw-ring" style="--cw-pct: ${cw.pct};">
         <span>${cw.pct}%</span>
       </div>
