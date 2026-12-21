@@ -143,29 +143,48 @@ async function initApp() {
 }
 
 function scrollAppToTop() {
-  const scrollNow = () => {
-    try {
-      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-    } catch (e) {
-      window.scrollTo(0, 0);
-    }
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
+  const getExactStudioScrollTop = () => {
+    const studioCard = document.querySelector('#viewTime .pomodoro-studio-card');
+    if (!studioCard) return 0;
 
-    const mainEl = document.querySelector('main');
-    if (mainEl) mainEl.scrollTop = 0;
+    const headerEl = document.getElementById('appMainHeader');
+    const bannerEl = document.getElementById('liveTrackingStickyBar');
+    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 0;
+    const bannerH = (bannerEl && bannerEl.classList.contains('active'))
+      ? bannerEl.getBoundingClientRect().height
+      : 0;
+    const desiredOffsetFromTop = headerH + bannerH + 68;
 
-    const containerEl = document.querySelector('.container');
-    if (containerEl) containerEl.scrollTop = 0;
-
-    const viewTime = document.getElementById('viewTime');
-    if (viewTime) viewTime.scrollTop = 0;
+    const cardRect = studioCard.getBoundingClientRect();
+    return Math.max(0, Math.round(window.scrollY + cardRect.top - desiredOffsetFromTop));
   };
 
-  scrollNow();
-  requestAnimationFrame(scrollNow);
-  setTimeout(scrollNow, 50);
-  setTimeout(scrollNow, 150);
+  const applyScroll = () => {
+    const targetY = currentTab === 'time' ? getExactStudioScrollTop() : 0;
+
+    document.documentElement.scrollTop = targetY;
+    document.body.scrollTop = targetY;
+    const mainEl = document.querySelector('main');
+    if (mainEl) mainEl.scrollTop = 0;
+    const containerEl = document.querySelector('.container');
+    if (containerEl) containerEl.scrollTop = 0;
+    const viewTime = document.getElementById('viewTime');
+    if (viewTime) viewTime.scrollTop = 0;
+
+    try {
+      window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+    } catch (e) {
+      window.scrollTo(0, targetY);
+    }
+  };
+
+  applyScroll();
+  requestAnimationFrame(() => {
+    applyScroll();
+    requestAnimationFrame(applyScroll);
+  });
+  setTimeout(applyScroll, 60);
+  setTimeout(applyScroll, 180);
 }
 
 function ensureCheckboxAndTimeLayoutStyles() {
@@ -185,7 +204,6 @@ function ensureCheckboxAndTimeLayoutStyles() {
     .task-item .task-text {
       cursor: pointer;
     }
-    /* Einheitliche Farbe für ALLE "Angefangen"-Aufgaben (egal ob überfällig oder nicht) */
     .task-item.in-progress,
     .task-item.in-progress.task-overdue {
       background: #fef3c7 !important;
@@ -197,7 +215,6 @@ function ensureCheckboxAndTimeLayoutStyles() {
       color: #78350f !important;
       font-weight: 600;
     }
-    /* Eigene, einheitliche Farbe für ALLE "Überfälligen" Aufgaben (unabhängig von Spalte/Hintergrund) */
     .task-item.task-overdue:not(.in-progress) {
       background: #fee2e2 !important;
       border-left: 4px solid #dc2626 !important;
@@ -833,9 +850,6 @@ function resetAllWeekTimes() {
   showToast('↺ Alle Zeiten dieser Woche wurden auf 0 zurückgesetzt.');
 }
 
-/* =========================================================
-   TAG- & WOCHEN-NAVIGATION PER PFEIL (EINZELKLICK = 1 TAG, DOPPELKLICK = 1 WOCHE)
-   ========================================================= */
 function stepWeekByArrow(weekDelta, toastPrefix = 'Woche gewechselt') {
   const select = document.getElementById('timeWeekSelect');
   if (!select || !Array.isArray(appState?.weeks) || appState.weeks.length === 0) return;
@@ -879,9 +893,6 @@ function handleDayNavArrowClick(direction, event) {
   }, 220);
 }
 
-/* =========================================================
-   VON POMODORO UNABHÄNGIGER TIMER & DOKUMENT-PANEL IM ZEITSTUDIO
-   ========================================================= */
 function ensureCustomTimerStudioUI() {
   const studioCard = document.querySelector('#viewTime .pomodoro-studio-card');
   if (!studioCard) return;
@@ -1265,10 +1276,10 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
     switchTab('time');
   } else {
     renderAll();
-    scrollAppToTop();
   }
   updatePomodoroUI();
   updateCustomTimerUI();
+  scrollAppToTop();
 }
 
 function startSelectedTaskPomodoro() {
