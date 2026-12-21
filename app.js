@@ -396,10 +396,6 @@ function ensureCheckboxAndTimeLayoutStyles() {
     .task-item.in-progress .task-text, .task-item.in-progress.task-overdue .task-text { color: #78350f !important; font-weight: 600; }
     .task-item.task-overdue:not(.in-progress) { background: #fee2e2 !important; border-left: 4px solid #dc2626 !important; border-color: #ef4444 !important; }
     .task-item.task-overdue:not(.in-progress) .task-text { color: #7f1d1d !important; font-weight: 600; }
-    ${dm} .task-item.in-progress, ${dm} .task-item.in-progress.task-overdue { background: rgba(245, 158, 11, 0.24) !important; border-left-color: #fbbf24 !important; border-color: rgba(251, 191, 36, 0.55) !important; }
-    ${dm} .task-item.in-progress .task-text, ${dm} .task-item.in-progress.task-overdue .task-text { color: #fde68a !important; }
-    ${dm} .task-item.task-overdue:not(.in-progress) { background: rgba(239, 68, 68, 0.24) !important; border-left-color: #f87171 !important; border-color: rgba(248, 113, 113, 0.55) !important; }
-    ${dm} .task-item.task-overdue:not(.in-progress) .task-text { color: #fecaca !important; }
     /* Sonderfarben AUSSCHLIESSLICH in der Zeiterfassungs-/Analyseansicht (#viewTime) */
     #viewTime .task-item.task-worked-ahead, #viewTime .ratio-row-ahead { background: #f3e8ff !important; border-left: 4px solid #7c3aed !important; border-color: rgba(124, 58, 237, 0.42) !important; }
     #viewTime .task-item.task-worked-ahead .task-text { color: #4c1d95 !important; font-weight: 600; }
@@ -445,6 +441,10 @@ function ensureCheckboxAndTimeLayoutStyles() {
     .ahead-behind-item-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 8px; background: var(--card-bg, #fff); border: 1px solid var(--primary-border); font-size: 0.79rem; cursor: pointer; }
     .ahead-behind-item-row:hover { border-color: var(--primary, #C66A7A); }
     .ahead-behind-semester-footer { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--primary-border); font-size: 0.78rem; color: var(--text-muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    ${dm} .task-item.in-progress, ${dm} .task-item.in-progress.task-overdue { background: rgba(245, 158, 11, 0.24) !important; border-left-color: #fbbf24 !important; border-color: rgba(251, 191, 36, 0.55) !important; }
+    ${dm} .task-item.in-progress .task-text, ${dm} .task-item.in-progress.task-overdue .task-text { color: #fde68a !important; }
+    ${dm} .task-item.task-overdue:not(.in-progress) { background: rgba(239, 68, 68, 0.24) !important; border-left-color: #f87171 !important; border-color: rgba(248, 113, 113, 0.55) !important; }
+    ${dm} .task-item.task-overdue:not(.in-progress) .task-text { color: #fecaca !important; }
     ${dm} #viewTime .task-item.task-worked-ahead, ${dm} #viewTime .ratio-row-ahead { background: rgba(139, 92, 246, 0.22) !important; border-left-color: #a78bfa !important; border-color: rgba(167, 139, 250, 0.5) !important; }
     ${dm} #viewTime .task-item.task-worked-ahead .task-text, ${dm} .ahead-behind-col.ahead .ahead-behind-col-header { color: #ede9fe !important; }
     ${dm} #viewTime .task-item.task-worked-behind, ${dm} #viewTime .ratio-row-behind { background: rgba(14, 165, 233, 0.22) !important; border-left-color: #38bdf8 !important; border-color: rgba(56, 189, 248, 0.5) !important; }
@@ -888,9 +888,7 @@ function commitActiveTaskTimerElapsed() {
   const { weekIdx, shortName, itemIdx, startedAt } = activeTaskTimer;
   const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
   const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-  if (item && trackingMode === 'stopwatch' && elapsed > 0) {
-    addSecondsToTask(item, elapsed, weekIdx, new Date());
-  }
+  if (item && trackingMode === 'stopwatch' && elapsed > 0) addSecondsToTask(item, elapsed, weekIdx, new Date());
   activeTaskTimer.startedAt = Date.now();
   return elapsed;
 }
@@ -912,7 +910,7 @@ function ensureEditTaskTimeModalExists() {
         <div class="modal">
           <div class="modal-header">
             <h3>✏️⏱️ Aufgabenzeit bearbeiten</h3>
-            <button type="button" class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
+            <button type="button" class="modal-close" onclick="hideEditTaskTimeModalDialog()">&times;</button>
           </div>
           <div class="modal-body">
             <input type="hidden" id="timeEditWeekIdx" value="">
@@ -936,22 +934,22 @@ function ensureEditTaskTimeModalExists() {
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Komplett auf 0</button>
-            <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
+            <button type="button" class="btn btn-outline" onclick="hideEditTaskTimeModalDialog()">Abbrechen</button>
             <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
           </div>
         </div>
       </div>
     `);
-    return;
+    modalEl = document.getElementById('editTaskTimeModal');
   }
 
-  if (!document.getElementById('timeEditOrigDate')) {
+  if (modalEl && !document.getElementById('timeEditOrigDate')) {
     const inp = document.createElement('input');
     inp.type = 'hidden';
     inp.id = 'timeEditOrigDate';
     modalEl.querySelector('.modal-body')?.appendChild(inp);
   }
-  if (!document.getElementById('timeEditDateInput')) {
+  if (modalEl && !document.getElementById('timeEditDateInput')) {
     const hoursLbl = document.getElementById('timeEditHoursInput')?.closest('label');
     if (hoursLbl?.parentElement) {
       const dateLbl = document.createElement('label');
@@ -960,7 +958,7 @@ function ensureEditTaskTimeModalExists() {
       hoursLbl.parentElement.insertBefore(dateLbl, hoursLbl);
     }
   }
-  if (!document.getElementById('timeEditLogsList')) {
+  if (modalEl && !document.getElementById('timeEditLogsList')) {
     const secDiv = document.createElement('div');
     secDiv.id = 'timeEditLogsSection';
     secDiv.style.marginTop = '14px';
@@ -976,14 +974,44 @@ function ensureEditTaskTimeModalExists() {
 }
 
 function showEditTaskTimeModalDialog() {
-  if (typeof openModal === 'function') {
-    openModal('editTaskTimeModal');
+  const el = document.getElementById('editTaskTimeModal');
+  if (el) {
+    el.classList.remove('hidden');
+    el.classList.add('open');
+    el.style.removeProperty('display');
+    el.style.removeProperty('opacity');
+    el.style.removeProperty('pointer-events');
+    el.style.display = 'flex';
+  }
+  try {
+    if (typeof openModal === 'function') {
+      openModal('editTaskTimeModal');
+    }
+  } catch (e) {
+    console.warn('openModal Hinweis:', e);
+  }
+}
+
+function forceCloseEditTaskTimeModal() {
+  try {
+    if (typeof closeModal === 'function') {
+      closeModal('editTaskTimeModal');
+    }
+  } catch (e) {
+    console.warn('closeModal Hinweis:', e);
   }
   const el = document.getElementById('editTaskTimeModal');
   if (el) {
-    el.classList.add('open');
-    el.style.display = 'flex';
+    el.classList.remove('open', 'active', 'show', 'visible');
+    el.classList.add('hidden');
+    el.style.setProperty('display', 'none', 'important');
+    el.style.setProperty('opacity', '0', 'important');
+    el.style.setProperty('pointer-events', 'none', 'important');
   }
+}
+
+function hideEditTaskTimeModalDialog() {
+  forceCloseEditTaskTimeModal();
 }
 
 function renderTimeEditModalLogsList(wIdx, sName, iIdx, activeIsoDate = '') {
@@ -1130,7 +1158,10 @@ function saveEditedTaskTime() {
   const sName = document.getElementById('timeEditShortName')?.value || '';
   const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
   const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
-  if (!item) return;
+  if (!item) {
+    forceCloseEditTaskTimeModal();
+    return;
+  }
 
   const hrs = Math.max(0, parseInt(document.getElementById('timeEditHoursInput')?.value || '0', 10) || 0);
   const mins = Math.max(0, Math.min(59, parseInt(document.getElementById('timeEditMinutesInput')?.value || '0', 10) || 0));
@@ -1138,33 +1169,39 @@ function saveEditedTaskTime() {
   const newSec = hrs * 3600 + mins * 60 + secs;
 
   const origIso = (document.getElementById('timeEditOrigDate')?.value || '').trim();
-  const chosenIso = (document.getElementById('timeEditDateInput')?.value || '').trim() || getTaskFallbackDateIso(item, wIdx);
+  const dateEl = document.getElementById('timeEditDateInput') || document.querySelector('#editTaskTimeModal input[type="date"]');
+  const chosenIso = (dateEl?.value || '').trim() || origIso || getTaskFallbackDateIso(item, wIdx);
 
-  materializeTaskTimeLogs(item, wIdx);
-  if (origIso && origIso !== chosenIso && item.timeLogs[origIso]) {
-    delete item.timeLogs[origIso];
+  try {
+    materializeTaskTimeLogs(item, wIdx);
+    if (origIso && origIso !== chosenIso && item.timeLogs[origIso]) {
+      delete item.timeLogs[origIso];
+    }
+    if (newSec > 0) item.timeLogs[chosenIso] = newSec;
+    else delete item.timeLogs[chosenIso];
+
+    syncTaskElapsedFromLogs(item);
+    if (item.elapsedSec > 0 && !item.done) item.inProgress = true;
+    if (
+      activeTaskTimer &&
+      activeTaskTimer.weekIdx === wIdx &&
+      activeTaskTimer.shortName === sName &&
+      activeTaskTimer.itemIdx === iIdx
+    ) {
+      activeTaskTimer.startedAt = Date.now();
+    }
+
+    saveState();
+    renderAll();
+    updatePomodoroUI(false);
+    updateCustomTimerUI(false);
+    updateLiveTrackingBanner();
+    showToast(`⏱️ Zeit für ${formatIsoDateDE(chosenIso)} gespeichert (Gesamt: ${formatDurationHM(item.elapsedSec)})`);
+  } catch (err) {
+    console.error('Fehler beim Speichern der Aufgabenzeit:', err);
+  } finally {
+    forceCloseEditTaskTimeModal();
   }
-  if (newSec > 0) item.timeLogs[chosenIso] = newSec;
-  else delete item.timeLogs[chosenIso];
-
-  syncTaskElapsedFromLogs(item);
-  if (item.elapsedSec > 0 && !item.done) item.inProgress = true;
-  if (
-    activeTaskTimer &&
-    activeTaskTimer.weekIdx === wIdx &&
-    activeTaskTimer.shortName === sName &&
-    activeTaskTimer.itemIdx === iIdx
-  ) {
-    activeTaskTimer.startedAt = Date.now();
-  }
-
-  saveState();
-  closeModal('editTaskTimeModal');
-  renderAll();
-  updatePomodoroUI(false);
-  updateCustomTimerUI(false);
-  updateLiveTrackingBanner();
-  showToast(`⏱️ Zeit für ${formatIsoDateDE(chosenIso)} gespeichert (Gesamt: ${formatDurationHM(item.elapsedSec)})`);
 }
 
 function resetEditedTaskTimeToZero() {
@@ -1172,27 +1209,35 @@ function resetEditedTaskTimeToZero() {
   const sName = document.getElementById('timeEditShortName')?.value || '';
   const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
   const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
-  if (!item) return;
-
-  if (
-    activeTaskTimer &&
-    activeTaskTimer.weekIdx === wIdx &&
-    activeTaskTimer.shortName === sName &&
-    activeTaskTimer.itemIdx === iIdx
-  ) {
-    activeTaskTimer = null;
+  if (!item) {
+    forceCloseEditTaskTimeModal();
+    return;
   }
 
-  item.timeLogs = {};
-  item.elapsedSec = 0;
+  try {
+    if (
+      activeTaskTimer &&
+      activeTaskTimer.weekIdx === wIdx &&
+      activeTaskTimer.shortName === sName &&
+      activeTaskTimer.itemIdx === iIdx
+    ) {
+      activeTaskTimer = null;
+    }
 
-  saveState();
-  closeModal('editTaskTimeModal');
-  renderAll();
-  updatePomodoroUI(false);
-  updateCustomTimerUI(false);
-  updateLiveTrackingBanner();
-  showToast('↺ Aufgabenzeit komplett auf 0 zurückgesetzt.');
+    item.timeLogs = {};
+    item.elapsedSec = 0;
+
+    saveState();
+    renderAll();
+    updatePomodoroUI(false);
+    updateCustomTimerUI(false);
+    updateLiveTrackingBanner();
+    showToast('↺ Aufgabenzeit komplett auf 0 zurückgesetzt.');
+  } catch (err) {
+    console.error('Fehler beim Zurücksetzen der Aufgabenzeit:', err);
+  } finally {
+    forceCloseEditTaskTimeModal();
+  }
 }
 
 function resetSingleTaskTime(weekIdx, shortName, itemIdx, event) {
@@ -2545,13 +2590,13 @@ function renderTimeStudioView() {
         }
       });
       if (wSec > 0) {
-        const fullLbl = w.weekLabel.replace(/\n/g, ' ');
-        const shortLbl = w.weekLabel.split('\n')[0].trim();
+        const fullLabel = w.weekLabel.replace(/\n/g, ' ');
+        const shortLabel = w.weekLabel.split('\n')[0].trim();
         trackedWeekColumns.push({
-          label: fullLbl,
-          shortLabel,
+          label: fullLabel,
+          shortLabel: shortLabel,
           totalSec: wSec,
-          segments
+          segments: segments
         });
       }
     });
