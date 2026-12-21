@@ -26,6 +26,9 @@ var tabScrollPositions = {
 var isRestoringTabScroll = false;
 var tabScrollUnlockTimer = null;
 
+const WORKED_AHEAD_COLOR = '#7c3aed';
+const WORKED_BEHIND_COLOR = '#0284c7';
+
 const POMODORO_PRESETS = {
   '25_5':  { label: '25 / 5 Min. (Klassisch)',   focusMin: 25, shortMin: 5,  longMin: 15 },
   '50_10': { label: '50 / 10 Min. (Deep Work)',  focusMin: 50, shortMin: 10, longMin: 20 },
@@ -58,6 +61,146 @@ var customTimerState = {
 };
 
 var devicePreviewMode = 'desktop'; // 'desktop' | 'iphone' | 'ipad'
+
+/* =========================================================
+   TAGESGENAUES ZEITPROTOKOLL (timeLogs: { "YYYY-MM-DD": Sekunden })
+   ========================================================= */
+function getLocalIsoDate(dateObj = new Date()) {
+  if (typeof dateObj === 'string' && /^\d{4}-\d{2}-\d{2}/.test(dateObj)) {
+    return dateObj.slice(0, 10);
+  }
+  const d = (dateObj instanceof Date && !isNaN(dateObj.getTime())) ? dateObj : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getTaskFallbackDateIso(item, taskWeekIdx) {
+  if (item && item.dueDate && /^\d{4}-\d{2}-\d{2}/.test(String(item.dueDate))) {
+    return String(item.dueDate).slice(0, 10);
+  }
+  if (taskWeekIdx >= 0 && typeof getWeekMondayDateString === 'function') {
+    return getWeekMondayDateString(taskWeekIdx);
+  }
+  return getLocalIsoDate(new Date());
+}
+
+function getTaskEffectiveTimeLogs(item, taskWeekIdx, shortName = '', itemIdx = -1, includeLiveStopwatch = true) {
+  const map = {};
+  if (item && item.timeLogs && typeof item.timeLogs === 'object') {
+    for (const [isoDay, val] of Object.entries(item.timeLogs)) {
+      const cleanSec = Math.max(0, Math.floor(Number(val) || 0));
+      if (cleanSec > 0 && /^\d{4}-\d{2}-\d{2}$/.test(isoDay)) {
+        map[isoDay] = (map[isoDay] || 0) + cleanSec;
+      }
+    }
+  }
+
+  const loggedSum = Object.values(map).reduce((s, v) => s + v, 0);
+  const flatSec = Math.max(0, Math.floor(Number(item?.elapsedSec) || 0));
+  if (flatSec > loggedSum) {
+    const fallbackIso = getTaskFallbackDateIso(item, taskWeekIdx);
+    map[fallbackIso] = (map[fallbackIso] || 0) + (flatSec - loggedSum);
+  }
+
+  if (
+    includeLiveStopwatch &&
+    activeTaskTimer &&
+    trackingMode === 'stopwatch' &&
+    activeTaskTimer.weekIdx === taskWeekIdx &&
+    shortName &&
+    activeTaskTimer.shortName === shortName &&
+    activeTaskTimer.itemIdx === itemIdx
+  ) {
+    const liveDelta = Math.max(0, Math.floor((Date.now() - activeTaskTimer.startedAt) / 1000));
+    if (liveDelta > 0) {
+      const todayIso = getLocalIsoDate(new Date());
+      map[todayIso] = (map[todayIso] || 0) + liveDelta;
+    }
+  }
+
+  return map;
+}
+
+function materializeTaskTimeLogs(item, taskWeekIdx) {
+  if (!item) return {};
+  const effective = getTaskEffectiveTimeLogs(item, taskWeekIdx, '', -1, false);
+  item.timeLogs = effective;
+  item.elapsedSec = Object.values(effective).reduce((s, v) => s + v, 0);
+  return item.timeLogs;
+}
+
+function syncTaskElapsedFromLogs(item) {
+  if (!item) return 0;
+  let total = 0;
+  if (item.timeLogs && typeof item.timeLogs === 'object') {
+    for (const [k, v] of Object.entries(item.timeLogs)) {
+      const cleanSec = Math.max(0, Math.floor(Number(v) || 0));
+      if (cleanSec > 0 && /^\d{4}-\d{2}-\d{2}$/.test(k)) {
+        item.timeLogs[k] = cleanSec;
+        total += cleanSec;
+      } else {
+        delete item.timeLogs[k];
+      }
+    }
+  } else {
+    item.timeLogs = {};
+  }
+  item.elapsedSec = total;
+  return total;
+}
+
+function addSecondsToTask(item, deltaSec, taskWeekIdx = -1, dateObj = new Date()) {
+  const add = Math.max(0, Math.floor(Number(deltaSec) || 0));
+  if (!item || add <= 0) return;
+  materializeTaskTimeLogs(item, taskWeekIdx);
+  const isoDay = getLocalIsoDate(dateObj);
+  item.timeLogs[isoDay] = (Number(item.timeLogs[isoDay]) || 0) + add;
+  syncTaskElapsedFromLogs(item);
+}
+
+function getWeekDateRangeIso(weekIdx) {
+  const week = appState?.weeks?.[weekIdx];
+  if (!week || typeof parseWeekDates !== 'function') return null;
+  const parsed = parseWeekDates(week.weekLabel);
+  if (!parsed) return null;
+  return {
+    monIso: getLocalIsoDate(parsed.weekMon),
+    sunIso: getLocalIsoDate(parsed.weekSun),
+    monDate: parsed.weekMon
+  };
+}
+
+function getTaskSecondsInWeek(item, taskWeekIdx, targetWeekIdx, shortName = '', itemIdx = -1) {
+  const range = getWeekDateRangeIso(targetWeekIdx);
+  if (!range) return { totalSec: 0, byDay: [0, 0, 0, 0, 0, 0, 0] };
+
+  const logs = getTaskEffectiveTimeLogs(item, taskWeekIdx, shortName, itemIdx, true);
+  const byDay = [0, 0, 0, 0, 0, 0, 0];
+  let totalSec = 0;
+  const monMs = new Date(`${range.monIso}T12:00:00`).getTime();
+
+  for (const [isoDay, sec] of Object.entries(logs)) {
+    if (isoDay >= range.monIso && isoDay <= range.sunIso) {
+      const dayMs = new Date(`${isoDay}T12:00:00`).getTime();
+      const diffDays = Math.round((dayMs - monMs) / 86400000);
+      if (diffDays >= 0 && diffDays <= 6) {
+        byDay[diffDays] += sec;
+        totalSec += sec;
+      }
+    }
+  }
+  return { totalSec, byDay };
+}
+
+function formatWorkedDaysShort(byDay, dayShortNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']) {
+  const labels = [];
+  for (let i = 0; i < 7; i++) {
+    if ((byDay?.[i] || 0) > 0) labels.push(dayShortNames[i]);
+  }
+  return labels.join(', ');
+}
 
 function isTaskOverdue(weekIdx, item) {
   if (!item || item.done) return false;
@@ -280,6 +423,7 @@ function ensureCheckboxAndTimeLayoutStyles() {
   if (document.getElementById('customTaskCheckboxAndTimeStyles')) return;
   const style = document.createElement('style');
   style.id = 'customTaskCheckboxAndTimeStyles';
+  const dm = ':is([data-theme="dark"],[data-theme="obsidian"],[data-theme="cosmos"],[data-theme="amethyst"],[data-theme="espresso"])';
   style.textContent = `
     html, body, #viewTime, #viewTable, #viewFocus, #viewDocs, #viewEmail {
       overflow-anchor: none !important;
@@ -319,48 +463,63 @@ function ensureCheckboxAndTimeLayoutStyles() {
       color: #7f1d1d !important;
       font-weight: 600;
     }
-    [data-theme="dark"] .task-item.in-progress,
-    [data-theme="dark"] .task-item.in-progress.task-overdue,
-    [data-theme="obsidian"] .task-item.in-progress,
-    [data-theme="obsidian"] .task-item.in-progress.task-overdue,
-    [data-theme="cosmos"] .task-item.in-progress,
-    [data-theme="cosmos"] .task-item.in-progress.task-overdue,
-    [data-theme="amethyst"] .task-item.in-progress,
-    [data-theme="amethyst"] .task-item.in-progress.task-overdue,
-    [data-theme="espresso"] .task-item.in-progress,
-    [data-theme="espresso"] .task-item.in-progress.task-overdue {
-      background: rgba(245, 158, 11, 0.24) !important;
-      border-left-color: #fbbf24 !important;
-      border-color: rgba(251, 191, 36, 0.55) !important;
-    }
-    [data-theme="dark"] .task-item.in-progress .task-text,
-    [data-theme="dark"] .task-item.in-progress.task-overdue .task-text,
-    [data-theme="obsidian"] .task-item.in-progress .task-text,
-    [data-theme="obsidian"] .task-item.in-progress.task-overdue .task-text,
-    [data-theme="cosmos"] .task-item.in-progress .task-text,
-    [data-theme="cosmos"] .task-item.in-progress.task-overdue .task-text,
-    [data-theme="amethyst"] .task-item.in-progress .task-text,
-    [data-theme="amethyst"] .task-item.in-progress.task-overdue .task-text,
-    [data-theme="espresso"] .task-item.in-progress .task-text,
-    [data-theme="espresso"] .task-item.in-progress.task-overdue .task-text {
-      color: #fde68a !important;
-    }
-    [data-theme="dark"] .task-item.task-overdue:not(.in-progress),
-    [data-theme="obsidian"] .task-item.task-overdue:not(.in-progress),
-    [data-theme="cosmos"] .task-item.task-overdue:not(.in-progress),
-    [data-theme="amethyst"] .task-item.task-overdue:not(.in-progress),
-    [data-theme="espresso"] .task-item.task-overdue:not(.in-progress) {
-      background: rgba(239, 68, 68, 0.24) !important;
-      border-left-color: #f87171 !important;
-      border-color: rgba(248, 113, 113, 0.55) !important;
-    }
-    [data-theme="dark"] .task-item.task-overdue:not(.in-progress) .task-text,
-    [data-theme="obsidian"] .task-item.task-overdue:not(.in-progress) .task-text,
-    [data-theme="cosmos"] .task-item.task-overdue:not(.in-progress) .task-text,
-    [data-theme="amethyst"] .task-item.task-overdue:not(.in-progress) .task-text,
-    [data-theme="espresso"] .task-item.task-overdue:not(.in-progress) .task-text {
-      color: #fecaca !important;
-    }
+    /* Sonderfarben AUSSCHLIESSLICH in der Zeiterfassungs-/Analyseansicht (#viewTime) */
+    #viewTime .task-item.task-worked-ahead, #viewTime .ratio-row-ahead { background: #f3e8ff !important; border-left: 4px solid #7c3aed !important; border-color: rgba(124, 58, 237, 0.42) !important; }
+    #viewTime .task-item.task-worked-ahead .task-text { color: #4c1d95 !important; font-weight: 600; }
+    #viewTime .task-item.task-worked-behind, #viewTime .ratio-row-behind { background: #e0f2fe !important; border-left: 4px solid #0284c7 !important; border-color: rgba(2, 132, 199, 0.4) !important; }
+    #viewTime .task-item.task-worked-behind .task-text { color: #0c4a6e !important; font-weight: 600; }
+    #viewTime .ratio-row-ahead, #viewTime .ratio-row-behind { padding: 6px 8px; border-radius: 8px; border: 1px solid transparent; }
+    .worked-ahead-tag, .worked-behind-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; font-size: 0.69rem; font-weight: 700; white-space: nowrap; }
+    .worked-ahead-tag { background: #ede9fe; border: 1px solid #c4b5fd; color: #6d28d9; }
+    .worked-behind-tag { background: #e0f2fe; border: 1px solid #7dd3fc; color: #0369a1; }
+    .mod-legend-rel-chip { display: inline-flex; align-items: center; padding: 0 5px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; margin-left: 4px; }
+    .mod-legend-rel-chip.ahead { background: #ede9fe; color: #6d28d9; border: 1px solid #c4b5fd; }
+    .mod-legend-rel-chip.behind { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
+    .week-donuts-row { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; margin: 8px 0 4px 0; }
+    .week-donut-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .week-donut-box.main .week-donut-svg { width: 176px; height: 176px; display: block; margin: 0; }
+    .week-donut-box.sub { cursor: pointer; padding: 6px 8px; border-radius: 12px; transition: background 0.15s, transform 0.15s; }
+    .week-donut-box.sub:hover { background: var(--primary-light, #fdf2f4); transform: translateY(-1px); }
+    .week-donut-mini-svg { width: 112px; height: 112px; display: block; }
+    .week-donut-mini-pct { font-size: 1.02rem; font-weight: 800; fill: var(--primary-dark, #8E3A49); }
+    .week-donut-mini-sub { font-size: 0.56rem; font-weight: 700; fill: var(--text-muted, #6b7280); }
+    .week-donut-caption { font-size: 0.72rem; font-weight: 700; color: var(--text-muted, #6b7280); }
+    .week-mini-donut-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 10px; font-size: 0.72rem; font-weight: 700; margin: 4px 0 8px 0; }
+    .week-mini-legend-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--primary-light, #fdf2f4); color: var(--text-main); border: 1px solid var(--primary-border); }
+    .week-mini-legend-pill.ahead { background: #f3e8ff; color: #6d28d9; border-color: #c4b5fd; }
+    .week-mini-legend-pill.behind { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
+    .time-relation-legend { display: flex; gap: 8px; flex-wrap: wrap; font-size: 0.74rem; font-weight: 700; margin-bottom: 10px; align-items: center; }
+    .time-relation-legend-item { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; }
+    .time-relation-legend-item.ahead { background: #f3e8ff; color: #6d28d9; border: 1px solid #c4b5fd; }
+    .time-relation-legend-item.behind { background: #e0f2fe; color: #0369a1; border: 1px solid #7dd3fc; }
+    .ahead-behind-analysis-card { margin-top: 18px; padding: 16px; border: 1px solid var(--primary-border); border-radius: 12px; background: var(--card-bg, #fff); }
+    .ahead-behind-stacked-bar { display: flex; width: 100%; height: 14px; border-radius: 999px; overflow: hidden; background: var(--primary-light, #fdf2f4); margin: 10px 0 8px 0; }
+    .ahead-behind-stacked-seg { height: 100%; transition: width 0.25s ease; }
+    .ahead-behind-summary-row { display: flex; flex-wrap: wrap; gap: 10px; font-size: 0.78rem; font-weight: 700; margin-bottom: 12px; color: var(--text-main); }
+    .ahead-behind-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+    .ahead-behind-col { padding: 12px; border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .ahead-behind-col.ahead { background: rgba(124, 58, 237, 0.07); border: 1px solid rgba(124, 58, 237, 0.28); border-left: 4px solid #7c3aed; }
+    .ahead-behind-col.behind { background: rgba(2, 132, 199, 0.07); border: 1px solid rgba(2, 132, 199, 0.28); border-left: 4px solid #0284c7; }
+    .ahead-behind-col-header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-weight: 800; font-size: 0.88rem; }
+    .ahead-behind-col.ahead .ahead-behind-col-header { color: #5b21b6; }
+    .ahead-behind-col.behind .ahead-behind-col-header { color: #075985; }
+    .ahead-behind-mod-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .ahead-behind-mod-chip { font-size: 0.7rem; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: var(--card-bg, #fff); border: 1px solid var(--primary-border); display: inline-flex; align-items: center; gap: 4px; }
+    .ahead-behind-item-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 8px; background: var(--card-bg, #fff); border: 1px solid var(--primary-border); font-size: 0.79rem; cursor: pointer; }
+    .ahead-behind-item-row:hover { border-color: var(--primary, #C66A7A); }
+    .ahead-behind-semester-footer { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--primary-border); font-size: 0.78rem; color: var(--text-muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+    ${dm} .task-item.in-progress, ${dm} .task-item.in-progress.task-overdue { background: rgba(245, 158, 11, 0.24) !important; border-left-color: #fbbf24 !important; border-color: rgba(251, 191, 36, 0.55) !important; }
+    ${dm} .task-item.in-progress .task-text, ${dm} .task-item.in-progress.task-overdue .task-text { color: #fde68a !important; }
+    ${dm} .task-item.task-overdue:not(.in-progress) { background: rgba(239, 68, 68, 0.24) !important; border-left-color: #f87171 !important; border-color: rgba(248, 113, 113, 0.55) !important; }
+    ${dm} .task-item.task-overdue:not(.in-progress) .task-text { color: #fecaca !important; }
+    ${dm} #viewTime .task-item.task-worked-ahead, ${dm} #viewTime .ratio-row-ahead { background: rgba(139, 92, 246, 0.22) !important; border-left-color: #a78bfa !important; border-color: rgba(167, 139, 250, 0.5) !important; }
+    ${dm} #viewTime .task-item.task-worked-ahead .task-text, ${dm} .ahead-behind-col.ahead .ahead-behind-col-header { color: #ede9fe !important; }
+    ${dm} #viewTime .task-item.task-worked-behind, ${dm} #viewTime .ratio-row-behind { background: rgba(14, 165, 233, 0.22) !important; border-left-color: #38bdf8 !important; border-color: rgba(56, 189, 248, 0.5) !important; }
+    ${dm} #viewTime .task-item.task-worked-behind .task-text, ${dm} .ahead-behind-col.behind .ahead-behind-col-header { color: #e0f2fe !important; }
+    ${dm} .worked-ahead-tag, ${dm} .mod-legend-rel-chip.ahead, ${dm} .week-mini-legend-pill.ahead { background: rgba(139, 92, 246, 0.3); border-color: #a78bfa; color: #ede9fe; }
+    ${dm} .worked-behind-tag, ${dm} .mod-legend-rel-chip.behind, ${dm} .week-mini-legend-pill.behind { background: rgba(14, 165, 233, 0.3); border-color: #38bdf8; color: #e0f2fe; }
+    .time-edit-log-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 7px; background: var(--primary-light, #fdf2f4); border: 1px solid var(--primary-border); font-size: 0.8rem; }
+    .time-edit-log-row.active-edit { outline: 2px solid var(--primary, #C66A7A); }
     .time-studio-docs-panel {
       margin-top: 12px;
       padding: 12px 14px;
@@ -499,7 +658,7 @@ function syncRunningTimersWithClock() {
       if (activeTaskTimer && trackingMode === 'custom_timer') {
         const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
         if (tItem) {
-          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + deltaSec;
+          addSecondsToTask(tItem, deltaSec, activeTaskTimer.weekIdx, new Date(now));
           markTaskStartedIfOpen(tItem);
           activeTaskTimer.startedAt = now;
         }
@@ -535,7 +694,7 @@ function syncRunningTimersWithClock() {
         const appliedSec = Math.min(deltaSec, pomodoroState.remainingSec);
         const tItem = appState?.weeks?.[activeTaskTimer.weekIdx]?.cells?.[activeTaskTimer.shortName]?.[activeTaskTimer.itemIdx];
         if (tItem && appliedSec > 0) {
-          tItem.elapsedSec = (Number(tItem.elapsedSec) || 0) + appliedSec;
+          addSecondsToTask(tItem, appliedSec, activeTaskTimer.weekIdx, new Date(now));
           markTaskStartedIfOpen(tItem);
           activeTaskTimer.startedAt = now;
         }
@@ -742,11 +901,23 @@ function updateLiveTaskTimeBadgesInPlace() {
   const { weekIdx, shortName, itemIdx } = activeTaskTimer;
   const item = appState.weeks[weekIdx]?.cells?.[shortName]?.[itemIdx];
   if (!item) return;
-  const sec = getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx);
+  const totalSec = getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx);
   const key = `${weekIdx}::${shortName}::${itemIdx}`;
-  document.querySelectorAll(`[data-live-task-time="${CSS.escape(key)}"]`).forEach(el => {
-    el.textContent = `⏱️ ${formatDurationHM(sec)}`;
+  document.querySelectorAll('[data-live-task-time]').forEach(el => {
+    if (el.getAttribute('data-live-task-time') === key) {
+      el.textContent = `⏱️ ${formatDurationHM(totalSec)}`;
+    }
   });
+  const timeSel = document.getElementById('timeWeekSelect');
+  if (timeSel) {
+    const selWeekIdx = parseInt(timeSel.value, 10) || 0;
+    const wkSec = getTaskSecondsInWeek(item, weekIdx, selWeekIdx, shortName, itemIdx).totalSec;
+    document.querySelectorAll('[data-live-week-time]').forEach(el => {
+      if (el.getAttribute('data-live-week-time') === key) {
+        el.textContent = `⏱️ ${formatDurationHM(wkSec)}`;
+      }
+    });
+  }
 }
 
 function startTaskTimerTicker() {
@@ -784,8 +955,8 @@ function commitActiveTaskTimerElapsed() {
   const { weekIdx, shortName, itemIdx, startedAt } = activeTaskTimer;
   const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
   const elapsed = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-  if (item && trackingMode === 'stopwatch') {
-    item.elapsedSec = (Number(item.elapsedSec) || 0) + elapsed;
+  if (item && trackingMode === 'stopwatch' && elapsed > 0) {
+    addSecondsToTask(item, elapsed, weekIdx, new Date());
   }
   activeTaskTimer.startedAt = Date.now();
   return elapsed;
@@ -797,44 +968,171 @@ function markTaskStartedIfOpen(item) {
   }
 }
 
+/* =========================================================
+   AUFGABENZEIT-MODAL (MIT DATUM & TAGESPROTOKOLL-LISTE)
+   ========================================================= */
 function ensureEditTaskTimeModalExists() {
-  if (document.getElementById('editTaskTimeModal')) return;
-  const modalHtml = `
-    <div class="modal-backdrop" id="editTaskTimeModal">
-      <div class="modal">
-        <div class="modal-header">
-          <h3>✏️⏱️ Aufgabenzeit bearbeiten</h3>
-          <button type="button" class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
-        </div>
-        <div class="modal-body">
-          <input type="hidden" id="timeEditWeekIdx" value="">
-          <input type="hidden" id="timeEditShortName" value="">
-          <input type="hidden" id="timeEditItemIdx" value="">
-          <p id="timeEditTaskLabel" style="font-weight:700; margin-bottom:12px; color:var(--primary-dark);"></p>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
-            <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
-              Stunden
-              <input type="number" id="timeEditHoursInput" min="0" max="999" class="select-box" style="width:90px;">
-            </label>
-            <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
-              Minuten
-              <input type="number" id="timeEditMinutesInput" min="0" max="59" class="select-box" style="width:90px;">
-            </label>
-            <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
-              Sekunden
-              <input type="number" id="timeEditSecondsInput" min="0" max="59" class="select-box" style="width:90px;">
-            </label>
+  let modalEl = document.getElementById('editTaskTimeModal');
+  if (!modalEl) {
+    const modalHtml = `
+      <div class="modal-backdrop" id="editTaskTimeModal">
+        <div class="modal">
+          <div class="modal-header">
+            <h3>✏️⏱️ Aufgabenzeit bearbeiten</h3>
+            <button type="button" class="modal-close" onclick="closeModal('editTaskTimeModal')">&times;</button>
+          </div>
+          <div class="modal-body">
+            <input type="hidden" id="timeEditWeekIdx" value="">
+            <input type="hidden" id="timeEditShortName" value="">
+            <input type="hidden" id="timeEditItemIdx" value="">
+            <input type="hidden" id="timeEditOrigDate" value="">
+            <p id="timeEditTaskLabel" style="font-weight:700; margin-bottom:12px; color:var(--primary-dark);"></p>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
+                Datum (Lernzeit-Tag)
+                <input type="date" id="timeEditDateInput" class="select-box" style="width:155px;">
+              </label>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
+                Stunden
+                <input type="number" id="timeEditHoursInput" min="0" max="999" class="select-box" style="width:82px;">
+              </label>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
+                Minuten
+                <input type="number" id="timeEditMinutesInput" min="0" max="59" class="select-box" style="width:82px;">
+              </label>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
+                Sekunden
+                <input type="number" id="timeEditSecondsInput" min="0" max="59" class="select-box" style="width:82px;">
+              </label>
+            </div>
+            <div id="timeEditLogsSection" style="margin-top:14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+                <span style="font-size:0.8rem; font-weight:700; color:var(--primary-dark);">📅 Verbuchte Tage für diese Aufgabe:</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="prepareNewDateLogInEditModal()">➕ Weiteren Tag eintragen</button>
+              </div>
+              <div id="timeEditLogsList" style="display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto;"></div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Komplett auf 0</button>
+            <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
+            <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
           </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-danger-outline" style="margin-right:auto;" onclick="resetEditedTaskTimeToZero()">↺ Auf 0 setzen</button>
-          <button type="button" class="btn btn-outline" onclick="closeModal('editTaskTimeModal')">Abbrechen</button>
-          <button type="button" class="btn btn-primary" onclick="saveEditedTaskTime()">💾 Zeit speichern</button>
-        </div>
       </div>
-    </div>
-  `;
-  document.body.insertAdjacentHTML('beforeend', modalHtml);
+    `;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    return;
+  }
+
+  if (!document.getElementById('timeEditOrigDate')) {
+    const inp = document.createElement('input');
+    inp.type = 'hidden';
+    inp.id = 'timeEditOrigDate';
+    modalEl.querySelector('.modal-body')?.appendChild(inp);
+  }
+  if (!document.getElementById('timeEditDateInput')) {
+    const hoursLbl = document.getElementById('timeEditHoursInput')?.closest('label');
+    if (hoursLbl?.parentElement) {
+      const dateLbl = document.createElement('label');
+      dateLbl.style.cssText = 'display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;';
+      dateLbl.innerHTML = 'Datum (Lernzeit-Tag)<input type="date" id="timeEditDateInput" class="select-box" style="width:155px;">';
+      hoursLbl.parentElement.insertBefore(dateLbl, hoursLbl);
+    }
+  }
+  if (!document.getElementById('timeEditLogsList')) {
+    const secDiv = document.createElement('div');
+    secDiv.id = 'timeEditLogsSection';
+    secDiv.style.marginTop = '14px';
+    secDiv.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+        <span style="font-size:0.8rem; font-weight:700; color:var(--primary-dark);">📅 Verbuchte Tage für diese Aufgabe:</span>
+        <button type="button" class="btn btn-outline btn-sm" onclick="prepareNewDateLogInEditModal()">➕ Weiteren Tag eintragen</button>
+      </div>
+      <div id="timeEditLogsList" style="display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto;"></div>
+    `;
+    modalEl.querySelector('.modal-body')?.appendChild(secDiv);
+  }
+}
+
+function renderTimeEditModalLogsList(wIdx, sName, iIdx, activeIsoDate = '') {
+  const listEl = document.getElementById('timeEditLogsList');
+  const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
+  if (!listEl || !item) return;
+
+  const entries = Object.entries(getTaskEffectiveTimeLogs(item, wIdx, sName, iIdx, false)).sort((a, b) => a[0].localeCompare(b[0]));
+  if (entries.length === 0) {
+    listEl.innerHTML = `<div style="font-size:0.78rem; color:var(--text-muted);">Noch keine Lernzeit verbucht.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = entries.map(([isoDay, sec]) => {
+    const logWkIdx = findWeekIndexByDate(new Date(`${isoDay}T12:00:00`));
+    const wkTag = logWkIdx !== -1 ? ` (${getWeekShortName(logWkIdx)})` : '';
+    const relTag = (logWkIdx !== -1 && logWkIdx < wIdx)
+      ? ` <span class="worked-ahead-tag">⚡ Vorgearbeitet</span>`
+      : ((logWkIdx !== -1 && logWkIdx > wIdx) ? ` <span class="worked-behind-tag">↩️ Nachgearbeitet</span>` : '');
+    const activeCls = isoDay === activeIsoDate ? ' active-edit' : '';
+    return `
+      <div class="time-edit-log-row${activeCls}">
+        <span><strong>${escapeHtml(formatIsoDateDE(isoDay))}</strong>${escapeHtml(wkTag)} · ${formatDurationHM(sec)}${relTag}</span>
+        <span style="display:inline-flex; gap:4px;">
+          <button type="button" class="btn btn-outline btn-sm" onclick="loadDateLogIntoEditModal('${escapeAttr(isoDay)}')">✏️</button>
+          <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteDateLogFromEditModal('${escapeAttr(isoDay)}')">🗑️</button>
+        </span>
+      </div>
+    `;
+  }).join('');
+}
+
+function loadDateLogIntoEditModal(isoDay) {
+  const wIdx = parseInt(document.getElementById('timeEditWeekIdx')?.value || '-1', 10);
+  const sName = document.getElementById('timeEditShortName')?.value || '';
+  const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
+  const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
+  if (!item) return;
+
+  const sec = Math.max(0, Math.floor(Number(getTaskEffectiveTimeLogs(item, wIdx, sName, iIdx, false)[isoDay]) || 0));
+  document.getElementById('timeEditOrigDate').value = isoDay;
+  document.getElementById('timeEditDateInput').value = isoDay;
+  document.getElementById('timeEditHoursInput').value = String(Math.floor(sec / 3600));
+  document.getElementById('timeEditMinutesInput').value = String(Math.floor((sec % 3600) / 60));
+  document.getElementById('timeEditSecondsInput').value = String(sec % 60);
+  renderTimeEditModalLogsList(wIdx, sName, iIdx, isoDay);
+}
+
+function prepareNewDateLogInEditModal() {
+  const wIdx = parseInt(document.getElementById('timeEditWeekIdx')?.value || '-1', 10);
+  const sName = document.getElementById('timeEditShortName')?.value || '';
+  const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
+  document.getElementById('timeEditOrigDate').value = '';
+  document.getElementById('timeEditDateInput').value = getLocalIsoDate(new Date());
+  document.getElementById('timeEditHoursInput').value = '0';
+  document.getElementById('timeEditMinutesInput').value = '0';
+  document.getElementById('timeEditSecondsInput').value = '0';
+  renderTimeEditModalLogsList(wIdx, sName, iIdx, '');
+}
+
+function deleteDateLogFromEditModal(isoDay) {
+  const wIdx = parseInt(document.getElementById('timeEditWeekIdx')?.value || '-1', 10);
+  const sName = document.getElementById('timeEditShortName')?.value || '';
+  const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
+  const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
+  if (!item) return;
+
+  materializeTaskTimeLogs(item, wIdx);
+  delete item.timeLogs[isoDay];
+  syncTaskElapsedFromLogs(item);
+  saveState();
+  renderAll();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
+  updateLiveTrackingBanner();
+
+  const keys = Object.keys(item.timeLogs).sort();
+  if (keys.length > 0) loadDateLogIntoEditModal(keys[keys.length - 1]);
+  else prepareNewDateLogInEditModal();
+  showToast(`🗑️ Eintrag vom ${formatIsoDateDE(isoDay)} entfernt.`);
 }
 
 function openEditTaskTimeModal(weekIdx, shortName, itemIdx, event) {
@@ -856,19 +1154,25 @@ function openEditTaskTimeModal(weekIdx, shortName, itemIdx, event) {
     commitActiveTaskTimerElapsed();
   }
 
-  const totalSec = getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx);
-  const hrs = Math.floor(totalSec / 3600);
-  const mins = Math.floor((totalSec % 3600) / 60);
-  const secs = totalSec % 60;
-
   document.getElementById('timeEditWeekIdx').value = String(weekIdx);
   document.getElementById('timeEditShortName').value = shortName;
   document.getElementById('timeEditItemIdx').value = String(itemIdx);
   document.getElementById('timeEditTaskLabel').textContent =
-    `${shortName}: ${stripModuleBracketsFromText(item.text, shortName)}`;
-  document.getElementById('timeEditHoursInput').value = String(hrs);
-  document.getElementById('timeEditMinutesInput').value = String(mins);
-  document.getElementById('timeEditSecondsInput').value = String(secs);
+    `${shortName} (${getWeekShortName(weekIdx)}): ${stripModuleBracketsFromText(item.text, shortName)}`;
+
+  const allDates = Object.keys(getTaskEffectiveTimeLogs(item, weekIdx, shortName, itemIdx, false)).sort();
+  let targetIso = '';
+  if (currentTab === 'time') {
+    const selWkIdx = parseInt(document.getElementById('timeWeekSelect')?.value || '0', 10) || 0;
+    const range = getWeekDateRangeIso(selWkIdx);
+    if (range) {
+      const inWk = allDates.filter(d => d >= range.monIso && d <= range.sunIso);
+      if (inWk.length > 0) targetIso = inWk[inWk.length - 1];
+    }
+  }
+  if (!targetIso && allDates.length > 0) targetIso = allDates[allDates.length - 1];
+  if (targetIso) loadDateLogIntoEditModal(targetIso);
+  else prepareNewDateLogInEditModal();
 
   openModal('editTaskTimeModal');
 }
@@ -883,8 +1187,19 @@ function saveEditedTaskTime() {
   const hrs = Math.max(0, parseInt(document.getElementById('timeEditHoursInput')?.value || '0', 10) || 0);
   const mins = Math.max(0, Math.min(59, parseInt(document.getElementById('timeEditMinutesInput')?.value || '0', 10) || 0));
   const secs = Math.max(0, Math.min(59, parseInt(document.getElementById('timeEditSecondsInput')?.value || '0', 10) || 0));
+  const newSec = hrs * 3600 + mins * 60 + secs;
 
-  item.elapsedSec = hrs * 3600 + mins * 60 + secs;
+  const origIso = (document.getElementById('timeEditOrigDate')?.value || '').trim();
+  const chosenIso = (document.getElementById('timeEditDateInput')?.value || '').trim() || getTaskFallbackDateIso(item, wIdx);
+
+  materializeTaskTimeLogs(item, wIdx);
+  if (origIso && origIso !== chosenIso && item.timeLogs[origIso]) {
+    delete item.timeLogs[origIso];
+  }
+  if (newSec > 0) item.timeLogs[chosenIso] = newSec;
+  else delete item.timeLogs[chosenIso];
+
+  syncTaskElapsedFromLogs(item);
   if (item.elapsedSec > 0 && !item.done) {
     item.inProgress = true;
   }
@@ -903,14 +1218,35 @@ function saveEditedTaskTime() {
   updatePomodoroUI(false);
   updateCustomTimerUI(false);
   updateLiveTrackingBanner();
-  showToast(`⏱️ Zeit aktualisiert: ${formatDurationHM(item.elapsedSec)}`);
+  showToast(`⏱️ Zeit für ${formatIsoDateDE(chosenIso)} gespeichert (Gesamt: ${formatDurationHM(item.elapsedSec)})`);
 }
 
 function resetEditedTaskTimeToZero() {
-  document.getElementById('timeEditHoursInput').value = '0';
-  document.getElementById('timeEditMinutesInput').value = '0';
-  document.getElementById('timeEditSecondsInput').value = '0';
-  saveEditedTaskTime();
+  const wIdx = parseInt(document.getElementById('timeEditWeekIdx')?.value || '-1', 10);
+  const sName = document.getElementById('timeEditShortName')?.value || '';
+  const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
+  const item = appState?.weeks?.[wIdx]?.cells?.[sName]?.[iIdx];
+  if (!item) return;
+
+  if (
+    activeTaskTimer &&
+    activeTaskTimer.weekIdx === wIdx &&
+    activeTaskTimer.shortName === sName &&
+    activeTaskTimer.itemIdx === iIdx
+  ) {
+    activeTaskTimer = null;
+  }
+
+  item.timeLogs = {};
+  item.elapsedSec = 0;
+
+  saveState();
+  closeModal('editTaskTimeModal');
+  renderAll();
+  updatePomodoroUI(false);
+  updateCustomTimerUI(false);
+  updateLiveTrackingBanner();
+  showToast('↺ Aufgabenzeit komplett auf 0 zurückgesetzt.');
 }
 
 function resetSingleTaskTime(weekIdx, shortName, itemIdx, event) {
@@ -920,6 +1256,33 @@ function resetSingleTaskTime(weekIdx, shortName, itemIdx, event) {
   }
   const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
   if (!item) return;
+
+  const selWkIdx = parseInt(document.getElementById('timeWeekSelect')?.value || '0', 10) || 0;
+  if (currentTab === 'time') {
+    const range = getWeekDateRangeIso(selWkIdx);
+    if (range) {
+      if (
+        activeTaskTimer &&
+        activeTaskTimer.weekIdx === weekIdx &&
+        activeTaskTimer.shortName === shortName &&
+        activeTaskTimer.itemIdx === itemIdx
+      ) {
+        const todayIso = getLocalIsoDate(new Date());
+        if (todayIso >= range.monIso && todayIso <= range.sunIso) activeTaskTimer = null;
+      }
+      materializeTaskTimeLogs(item, weekIdx);
+      for (const isoDay of Object.keys(item.timeLogs)) {
+        if (isoDay >= range.monIso && isoDay <= range.sunIso) delete item.timeLogs[isoDay];
+      }
+      syncTaskElapsedFromLogs(item);
+      saveState();
+      renderAll();
+      updateLiveTrackingBanner();
+      showToast(`↺ Zeit in ${getWeekShortName(selWkIdx)} für diese Aufgabe auf 0 gesetzt.`);
+      return;
+    }
+  }
+
   if (
     activeTaskTimer &&
     activeTaskTimer.weekIdx === weekIdx &&
@@ -928,6 +1291,7 @@ function resetSingleTaskTime(weekIdx, shortName, itemIdx, event) {
   ) {
     activeTaskTimer = null;
   }
+  item.timeLogs = {};
   item.elapsedSec = 0;
   saveState();
   renderAll();
@@ -936,28 +1300,42 @@ function resetSingleTaskTime(weekIdx, shortName, itemIdx, event) {
 }
 
 function resetAllWeekTimes() {
-  const sel = document.getElementById('timeWeekSelect');
-  const wIdx = sel ? (parseInt(sel.value, 10) || 0) : 0;
-  const week = appState?.weeks?.[wIdx];
-  if (!week) return;
+  const selWkIdx = parseInt(document.getElementById('timeWeekSelect')?.value || '0', 10) || 0;
+  const range = getWeekDateRangeIso(selWkIdx);
+  if (!range) return;
 
-  if (activeTaskTimer && activeTaskTimer.weekIdx === wIdx) {
-    activeTaskTimer = null;
+  if (activeTaskTimer) {
+    const todayIso = getLocalIsoDate(new Date());
+    if (todayIso >= range.monIso && todayIso <= range.sunIso) activeTaskTimer = null;
   }
 
-  appState.modules.forEach(mod => {
-    const items = week.cells?.[mod.shortName] || [];
-    items.forEach(it => {
-      it.elapsedSec = 0;
+  appState.weeks.forEach((w, wIdx) => {
+    appState.modules.forEach(mod => {
+      const items = w.cells?.[mod.shortName] || [];
+      items.forEach(it => {
+        if (!it || (!(it.elapsedSec > 0) && !it.timeLogs)) return;
+        materializeTaskTimeLogs(it, wIdx);
+        let changed = false;
+        for (const isoDay of Object.keys(it.timeLogs)) {
+          if (isoDay >= range.monIso && isoDay <= range.sunIso) {
+            delete it.timeLogs[isoDay];
+            changed = true;
+          }
+        }
+        if (changed) syncTaskElapsedFromLogs(it);
+      });
     });
   });
 
   saveState();
   renderAll();
   updateLiveTrackingBanner();
-  showToast('↺ Alle Zeiten dieser Woche wurden auf 0 zurückgesetzt.');
+  showToast(`↺ Alle Zeiten in ${getWeekShortName(selWkIdx)} wurden auf 0 zurückgesetzt.`);
 }
 
+/* =========================================================
+   TAG- & WOCHEN-NAVIGATION PER PFEIL (EINZELKLICK = 1 TAG, DOPPELKLICK = 1 WOCHE)
+   ========================================================= */
 function stepWeekByArrow(weekDelta, toastPrefix = 'Woche gewechselt') {
   const select = document.getElementById('timeWeekSelect');
   if (!select || !Array.isArray(appState?.weeks) || appState.weeks.length === 0) return;
@@ -1001,6 +1379,9 @@ function handleDayNavArrowClick(direction, event) {
   }, 220);
 }
 
+/* =========================================================
+   VON POMODORO UNABHÄNGIGER TIMER & DOKUMENT-PANEL IM ZEITSTUDIO
+   ========================================================= */
 function ensureCustomTimerStudioUI() {
   const studioCard = document.querySelector('#viewTime .pomodoro-studio-card');
   if (!studioCard) return;
@@ -1675,19 +2056,6 @@ function buildDonutArcPath(cx, cy, rOuter, rInner, startDeg, endDeg) {
   ].join(' ');
 }
 
-function getDayIndexInWeek(item, weekIdx) {
-  if (item && item.dueDate && typeof getWeekMondayDateString === 'function') {
-    const monStr = getWeekMondayDateString(weekIdx);
-    const monDate = new Date(`${monStr}T00:00:00`);
-    const dueDate = new Date(`${String(item.dueDate).slice(0, 10)}T00:00:00`);
-    if (!isNaN(monDate.getTime()) && !isNaN(dueDate.getTime())) {
-      const diffDays = Math.floor((dueDate.getTime() - monDate.getTime()) / 86400000);
-      if (diffDays >= 0 && diffDays <= 6) return diffDays;
-    }
-  }
-  return 0;
-}
-
 function buildVerticalStackedBarChartHtml(columns, maxSec) {
   const safeMax = Math.max(1, maxSec);
   const maxBarPx = 120;
@@ -1737,6 +2105,14 @@ function renderTimeStudioView() {
   let totalTasks = 0;
   let completedTasks = 0;
   let totalWeekSec = 0;
+  let plannedWeekSec = 0;
+  let aheadWeekSec = 0;
+  let behindWeekSec = 0;
+  const aheadEntries = [];
+  const behindEntries = [];
+  const aheadByMod = {};
+  const behindByMod = {};
+
   const dayNames = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
   const dayShortNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
   const dayModSec = dayNames.map(() => ({ totalSec: 0, byMod: {} }));
@@ -1744,55 +2120,68 @@ function renderTimeStudioView() {
   const moduleBreakdown = appState.modules.map((mod, mIdx) => {
     const baseColor = getModuleBaseColor(mIdx);
     const entries = [];
+    let modAheadSec = 0;
+    let modBehindSec = 0;
 
-    const weekItems = week.cells?.[mod.shortName] || [];
-    weekItems.forEach((item, idx) => {
-      totalTasks++;
-      if (item.done) completedTasks++;
-      const sec = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
-      const cleanText = stripModuleBracketsFromText(item.text, mod.shortName);
-      const typeKey = classifyTaskType(cleanText);
-      const segColor = getNuancedTaskColor(baseColor, typeKey);
-      const dIdx = getDayIndexInWeek(item, selIdx);
+    appState.weeks.forEach((srcWeek, wIdx) => {
+      const items = srcWeek.cells?.[mod.shortName] || [];
+      items.forEach((item, idx) => {
+        const isHomeWeek = (wIdx === selIdx);
+        if (isHomeWeek) {
+          totalTasks++;
+          if (item.done) completedTasks++;
+        }
 
-      dayModSec[dIdx].totalSec += sec;
-      if (!dayModSec[dIdx].byMod[mod.shortName]) {
-        dayModSec[dIdx].byMod[mod.shortName] = { label: mod.shortName, color: segColor, sec: 0 };
-      }
-      dayModSec[dIdx].byMod[mod.shortName].sec += sec;
+        const wkInfo = getTaskSecondsInWeek(item, wIdx, selIdx, mod.shortName, idx);
+        if (!isHomeWeek && wkInfo.totalSec <= 0) return;
 
-      entries.push({
-        item,
-        weekIdx: selIdx,
-        shortName: mod.shortName,
-        itemIdx: idx,
-        sec,
-        cleanText,
-        typeKey,
-        isEarlyStarted: false,
-        sourceWeekShort: ''
-      });
-    });
+        const cleanText = stripModuleBracketsFromText(item.text, mod.shortName);
+        const typeKey = classifyTaskType(cleanText);
+        const segColor = getNuancedTaskColor(baseColor, typeKey);
+        const relation = wIdx > selIdx ? 'ahead' : (wIdx < selIdx ? 'behind' : 'planned');
+        const sourceWeekShort = srcWeek.weekLabel.split('\n')[0].trim();
 
-    appState.weeks.forEach((otherWeek, oIdx) => {
-      if (oIdx === selIdx) return;
-      const otherItems = otherWeek.cells?.[mod.shortName] || [];
-      otherItems.forEach((oItem, oItemIdx) => {
-        const oSec = getTaskElapsedSeconds(oItem, oIdx, mod.shortName, oItemIdx);
-        const isStartedEarly = Boolean(oItem.inProgress || oSec > 0);
-        if (isStartedEarly) {
-          const cleanText = stripModuleBracketsFromText(oItem.text, mod.shortName);
-          entries.push({
-            item: oItem,
-            weekIdx: oIdx,
-            shortName: mod.shortName,
-            itemIdx: oItemIdx,
-            sec: oSec,
-            cleanText,
-            typeKey: classifyTaskType(cleanText),
-            isEarlyStarted: true,
-            sourceWeekShort: otherWeek.weekLabel.split('\n')[0].trim()
-          });
+        for (let d = 0; d < 7; d++) {
+          const dSec = wkInfo.byDay[d] || 0;
+          if (dSec > 0) {
+            dayModSec[d].totalSec += dSec;
+            if (!dayModSec[d].byMod[mod.shortName]) {
+              dayModSec[d].byMod[mod.shortName] = { label: mod.shortName, color: baseColor, sec: 0 };
+            }
+            dayModSec[d].byMod[mod.shortName].sec += dSec;
+          }
+        }
+
+        const entryObj = {
+          item,
+          weekIdx: wIdx,
+          shortName: mod.shortName,
+          itemIdx: idx,
+          sec: wkInfo.totalSec,
+          totalTaskSec: getTaskElapsedSeconds(item, wIdx, mod.shortName, idx),
+          byDay: wkInfo.byDay,
+          workedDaysLabel: formatWorkedDaysShort(wkInfo.byDay, dayShortNames),
+          cleanText,
+          typeKey,
+          segColor,
+          modColor: baseColor,
+          relation,
+          sourceWeekShort
+        };
+        entries.push(entryObj);
+
+        if (relation === 'ahead') {
+          aheadWeekSec += wkInfo.totalSec;
+          modAheadSec += wkInfo.totalSec;
+          aheadEntries.push(entryObj);
+          aheadByMod[mod.shortName] = (aheadByMod[mod.shortName] || 0) + wkInfo.totalSec;
+        } else if (relation === 'behind') {
+          behindWeekSec += wkInfo.totalSec;
+          modBehindSec += wkInfo.totalSec;
+          behindEntries.push(entryObj);
+          behindByMod[mod.shortName] = (behindByMod[mod.shortName] || 0) + wkInfo.totalSec;
+        } else {
+          plannedWeekSec += wkInfo.totalSec;
         }
       });
     });
@@ -1811,6 +2200,8 @@ function renderTimeStudioView() {
       color: baseColor,
       typeTotals,
       sec: modSec,
+      aheadSec: modAheadSec,
+      behindSec: modBehindSec,
       entries
     };
   });
@@ -1819,6 +2210,7 @@ function renderTimeStudioView() {
 
   const ringCard = document.getElementById('timeStudioWeekRingCard');
   if (ringCard) {
+    // 1. Hauptkreis: Module + Aufgabentyp-Nuancen (alle in dieser Woche geleisteten Zeiten)
     const timeSegments = [];
     if (totalWeekSec > 0) {
       moduleBreakdown.forEach(m => {
@@ -1837,7 +2229,7 @@ function renderTimeStudioView() {
     }
 
     let currentAngle = 0;
-    let pathsHtml = '';
+    let modPathsHtml = '';
     if (totalWeekSec > 0 && timeSegments.length > 0) {
       timeSegments.forEach((seg, idx) => {
         const sweep = (seg.sec / totalWeekSec) * 360;
@@ -1845,29 +2237,69 @@ function renderTimeStudioView() {
         const nextSeg = timeSegments[(idx + 1) % timeSegments.length];
         const isModuleBoundary = sweep < 359.9 && nextSeg && nextSeg.moduleName !== seg.moduleName;
         const strokeAttr = isModuleBoundary ? ' stroke="#FFFFFF" stroke-width="1.8"' : '';
+        const pct = Math.round((seg.sec / totalWeekSec) * 100);
+        const titleEl = `<title>${escapeHtml(seg.label)}: ${formatDurationHM(seg.sec)} (${pct}%)</title>`;
 
         if (sweep >= 359.9) {
-          pathsHtml += `<circle cx="90" cy="90" r="71" fill="none" stroke="${seg.color}" stroke-width="24"></circle>`;
+          modPathsHtml += `<circle cx="90" cy="90" r="71" fill="none" stroke="${seg.color}" stroke-width="24">${titleEl}</circle>`;
         } else {
-          pathsHtml += `<path d="${buildDonutArcPath(90, 90, 83, 59, currentAngle, endAngle)}" fill="${seg.color}"${strokeAttr}></path>`;
+          modPathsHtml += `<path d="${buildDonutArcPath(90, 90, 83, 59, currentAngle, endAngle)}" fill="${seg.color}"${strokeAttr}>${titleEl}</path>`;
         }
         currentAngle = endAngle;
       });
     } else {
-      pathsHtml = `<circle cx="90" cy="90" r="71" fill="none" stroke="var(--primary-border)" stroke-width="24"></circle>`;
+      modPathsHtml = `<circle cx="90" cy="90" r="71" fill="none" stroke="var(--primary-border)" stroke-width="24"></circle>`;
     }
+
+    // 2. Kleiner Extra-Kreis daneben: Planmäßig vs. ⚡ Vorgearbeitet vs. ↩️ Nachgearbeitet
+    const relSegments = [
+      { key: 'planned', label: 'Planmäßig', sec: plannedWeekSec, color: 'var(--primary, #C66A7A)' },
+      { key: 'ahead', label: '⚡ Vorgearbeitet', sec: aheadWeekSec, color: WORKED_AHEAD_COLOR },
+      { key: 'behind', label: '↩️ Nachgearbeitet', sec: behindWeekSec, color: WORKED_BEHIND_COLOR }
+    ].filter(s => s.sec > 0);
+
+    let relAngle = 0;
+    let relPathsHtml = '';
+    if (totalWeekSec > 0 && relSegments.length > 0) {
+      relSegments.forEach(seg => {
+        const sweep = (seg.sec / totalWeekSec) * 360;
+        const endAngle = relAngle + sweep;
+        const strokeAttr = (relSegments.length > 1 && sweep < 359.9) ? ' stroke="#FFFFFF" stroke-width="1.6"' : '';
+        const pct = Math.round((seg.sec / totalWeekSec) * 100);
+        const titleEl = `<title>${escapeHtml(seg.label)}: ${formatDurationHM(seg.sec)} (${pct}%)</title>`;
+
+        if (sweep >= 359.9) {
+          relPathsHtml += `<circle cx="60" cy="60" r="44" fill="none" stroke="${seg.color}" stroke-width="16">${titleEl}</circle>`;
+        } else {
+          relPathsHtml += `<path d="${buildDonutArcPath(60, 60, 52, 36, relAngle, endAngle)}" fill="${seg.color}"${strokeAttr}>${titleEl}</path>`;
+        }
+        relAngle = endAngle;
+      });
+    } else {
+      relPathsHtml = `<circle cx="60" cy="60" r="44" fill="none" stroke="var(--primary-border)" stroke-width="16"></circle>`;
+    }
+
+    const extraSec = aheadWeekSec + behindWeekSec;
+    const extraPct = totalWeekSec > 0 ? Math.round((extraSec / totalWeekSec) * 100) : 0;
+    const planPct = totalWeekSec > 0 ? Math.round((plannedWeekSec / totalWeekSec) * 100) : 0;
+    const ahPct = totalWeekSec > 0 ? Math.round((aheadWeekSec / totalWeekSec) * 100) : 0;
+    const bhPct = totalWeekSec > 0 ? Math.round((behindWeekSec / totalWeekSec) * 100) : 0;
 
     const legendHtml = moduleBreakdown.map(m => {
       const timeShare = totalWeekSec > 0 ? Math.round((m.sec / totalWeekSec) * 100) : 0;
       const vorColor = getNuancedTaskColor(m.color, 'vorlesung');
       const uebColor = getNuancedTaskColor(m.color, 'uebung');
       const tstColor = getNuancedTaskColor(m.color, 'testat');
+      const relHints =
+        (m.aheadSec > 0 ? `<span class="mod-legend-rel-chip ahead" title="Davon vorgearbeitet">⚡ ${formatDurationHM(m.aheadSec)}</span>` : '') +
+        (m.behindSec > 0 ? `<span class="mod-legend-rel-chip behind" title="Davon nachgearbeitet">↩️ ${formatDurationHM(m.behindSec)}</span>` : '');
       return `
         <div class="week-type-nuance-item">
-          <span style="display:inline-flex; align-items:center; gap:5px;">
+          <span style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
             <i class="ratio-swatch" style="background:${m.color};"></i>
             <strong>${escapeHtml(m.shortName)}</strong>
             <span style="color:var(--text-muted);">${timeShare}% (${formatDurationHM(m.sec)})</span>
+            ${relHints}
           </span>
           <span style="display:inline-flex; align-items:center; gap:3px;" title="Nuancen: Vorlesung / Übung / Testat">
             <i class="ratio-swatch" style="background:${vorColor}; width:8px; height:8px;"></i>
@@ -1890,11 +2322,29 @@ function renderTimeStudioView() {
       <div style="font-weight:800; color:var(--primary-dark); font-size:0.95rem;">
         ${escapeHtml(weekOneLine)} · Zeitverteilung
       </div>
-      <svg class="week-donut-svg" viewBox="0 0 180 180" aria-label="Wochen-Kreisstatistik nach gebrauchten Zeiten">
-        ${pathsHtml}
-        <text x="90" y="96" text-anchor="middle" class="week-donut-center-pct" style="font-size:1.1rem;">${formatDurationHM(totalWeekSec)}</text>
-      </svg>
+      <div class="week-donuts-row">
+        <div class="week-donut-box main">
+          <svg class="week-donut-svg" viewBox="0 0 180 180" aria-label="Wochen-Kreisstatistik nach Modulen">
+            ${modPathsHtml}
+            <text x="90" y="96" text-anchor="middle" class="week-donut-center-pct" style="font-size:1.1rem;">${formatDurationHM(totalWeekSec)}</text>
+          </svg>
+          <span class="week-donut-caption">Nach Modulen</span>
+        </div>
+        <div class="week-donut-box sub" onclick="document.getElementById('timeStudioAheadBehindAnalysis')?.scrollIntoView({behavior:'smooth', block:'start'})" title="Klicken für Detail-Analyse: Planmäßig / Vorgearbeitet / Nachgearbeitet">
+          <svg class="week-donut-mini-svg" viewBox="0 0 120 120" aria-label="Aufteilung Planmäßig, Vorgearbeitet und Nachgearbeitet">
+            ${relPathsHtml}
+            <text x="60" y="57" text-anchor="middle" class="week-donut-mini-pct">${extraPct}%</text>
+            <text x="60" y="72" text-anchor="middle" class="week-donut-mini-sub">Vor / Nach</text>
+          </svg>
+          <span class="week-donut-caption">Plan / Vor / Nach</span>
+        </div>
+      </div>
       <div class="week-donut-total-label">⏱️ Gesamte Wochenzeit: ${formatDurationHM(totalWeekSec)}</div>
+      <div class="week-mini-donut-legend">
+        <span class="week-mini-legend-pill"><i class="ratio-swatch" style="background:var(--primary, #C66A7A);"></i>Plan: ${formatDurationHM(plannedWeekSec)} (${planPct}%)</span>
+        <span class="week-mini-legend-pill ahead">⚡ Vor: ${formatDurationHM(aheadWeekSec)} (${ahPct}%)</span>
+        <span class="week-mini-legend-pill behind">↩️ Nach: ${formatDurationHM(behindWeekSec)} (${bhPct}%)</span>
+      </div>
       <div class="week-type-nuance-legend">${legendHtml}</div>
       <div class="time-bar-card">
         <div class="time-bar-header-row">
@@ -1916,24 +2366,38 @@ function renderTimeStudioView() {
 
   const taskRatioEl = document.getElementById('taskTimeRatioContainer');
   if (taskRatioEl) {
+    const relLegend = (aheadWeekSec > 0 || behindWeekSec > 0)
+      ? `<div class="time-relation-legend">
+          ${aheadWeekSec > 0 ? `<span class="time-relation-legend-item ahead">⚡ Vorgearbeitet (zählt im Modul mit)</span>` : ''}
+          ${behindWeekSec > 0 ? `<span class="time-relation-legend-item behind">↩️ Nachgearbeitet (zählt im Modul mit)</span>` : ''}
+        </div>`
+      : '';
+
     const blocksHtml = moduleBreakdown.map(m => {
       if (m.entries.length === 0) return '';
       const rows = m.entries.map(e => {
         const shareInMod = m.sec > 0 ? Math.round((e.sec / m.sec) * 100) : 0;
-        const nuanceColor = getNuancedTaskColor(m.color, e.typeKey);
-        const earlyTag = e.isEarlyStarted ? ` <span class="inprogress-tag">⚡ ${escapeHtml(e.sourceWeekShort)}</span>` : '';
+        const barColor = e.relation === 'ahead'
+          ? WORKED_AHEAD_COLOR
+          : (e.relation === 'behind' ? WORKED_BEHIND_COLOR : e.segColor);
+        const rowCls = e.relation === 'ahead'
+          ? ' ratio-row-ahead'
+          : (e.relation === 'behind' ? ' ratio-row-behind' : '');
+        const relTag = e.relation === 'ahead'
+          ? ` <span class="worked-ahead-tag">⚡ ${escapeHtml(e.sourceWeekShort)}</span>`
+          : (e.relation === 'behind' ? ` <span class="worked-behind-tag">↩️ ${escapeHtml(e.sourceWeekShort)}</span>` : '');
         return `
-          <div class="ratio-legend-row" style="margin-top:6px;">
+          <div class="ratio-legend-row${rowCls}" style="margin-top:6px;">
             <div class="ratio-legend-top" style="font-size:0.78rem;">
               <span style="display:inline-flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                <span class="ratio-swatch" style="background:${nuanceColor};"></span>
+                <span class="ratio-swatch" style="background:${barColor};"></span>
                 <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(e.cleanText)}</span>
-                ${earlyTag}
+                ${relTag}
               </span>
               <span style="flex-shrink:0;">${formatDurationHM(e.sec)} (${shareInMod}%)</span>
             </div>
             <div class="subtask-ratio-track">
-              <div class="subtask-ratio-fill" style="width:${shareInMod}%; background:${nuanceColor};"></div>
+              <div class="subtask-ratio-fill" style="width:${shareInMod}%; background:${barColor};"></div>
             </div>
           </div>
         `;
@@ -1950,7 +2414,7 @@ function renderTimeStudioView() {
       `;
     }).join('');
 
-    taskRatioEl.innerHTML = blocksHtml || `<p style="color:var(--text-muted); font-size:0.84rem;">Keine Aufgaben vorhanden.</p>`;
+    taskRatioEl.innerHTML = relLegend + (blocksHtml || `<p style="color:var(--text-muted); font-size:0.84rem;">Keine Aufgaben vorhanden.</p>`);
   }
 
   const tasksHeading = document.getElementById('timeStudioTasksHeading');
@@ -1971,11 +2435,19 @@ function renderTimeStudioView() {
               activeTaskTimer.weekIdx === e.weekIdx &&
               activeTaskTimer.shortName === e.shortName &&
               activeTaskTimer.itemIdx === e.itemIdx;
+            const relBadge = e.relation === 'ahead'
+              ? `<span class="worked-ahead-tag">⚡ Vorgearbeitet (${escapeHtml(e.sourceWeekShort)})</span>`
+              : (e.relation === 'behind' ? `<span class="worked-behind-tag">↩️ Nachgearbeitet (${escapeHtml(e.sourceWeekShort)})</span>` : '');
             const inProgBadge = (!e.item.done && e.item.inProgress)
-              ? `<span class="inprogress-tag">⏳ Angefangen${e.isEarlyStarted ? ` (${escapeHtml(e.sourceWeekShort)})` : ''}</span>`
+              ? `<span class="inprogress-tag">⏳ Angefangen</span>`
               : '';
-            const statusCls = getTaskVisualStatusClass(e.weekIdx, e.item);
+            const statusCls = e.relation === 'ahead'
+              ? 'task-worked-ahead'
+              : (e.relation === 'behind' ? 'task-worked-behind' : getTaskVisualStatusClass(e.weekIdx, e.item));
             const statusClass = `${statusCls} ${(isRunningThis || isSelected) ? 'timer-running' : ''}`;
+            const totalHint = e.totalTaskSec > e.sec
+              ? `<span style="font-size:0.68rem; color:var(--text-muted); font-weight:600;">(Gesamt: ${formatDurationHM(e.totalTaskSec)})</span>`
+              : '';
 
             const taskDocs = typeof getDocsForTask === 'function'
               ? getDocsForTask(e.weekIdx, e.shortName, e.cleanText)
@@ -1990,8 +2462,9 @@ function renderTimeStudioView() {
                 <div class="task-main-row">
                   <input type="checkbox" class="task-checkbox" ${e.item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx})">
                   <span class="task-text">
-                    ${escapeHtml(e.cleanText)} ${inProgBadge}
-                    <span class="task-time-badge" data-live-task-time="${escapeAttr(taskKey)}">⏱️ ${formatDurationHM(e.sec)}</span>
+                    ${escapeHtml(e.cleanText)} ${relBadge} ${inProgBadge}
+                    <span class="task-time-badge" data-live-week-time="${escapeAttr(taskKey)}">⏱️ ${formatDurationHM(e.sec)}</span>
+                    ${totalHint}
                   </span>
                   <button type="button"
                           class="btn btn-outline btn-sm"
@@ -2023,6 +2496,86 @@ function renderTimeStudioView() {
 
   const viewTimeEl = document.getElementById('viewTime');
   if (viewTimeEl) {
+    // Extra-Analyse: Vorgearbeitet & Nachgearbeitet
+    let aheadBehindEl = document.getElementById('timeStudioAheadBehindAnalysis');
+    if (!aheadBehindEl) {
+      aheadBehindEl = document.createElement('div');
+      aheadBehindEl.id = 'timeStudioAheadBehindAnalysis';
+      aheadBehindEl.className = 'ahead-behind-analysis-card';
+      viewTimeEl.appendChild(aheadBehindEl);
+    }
+
+    let semAheadSec = 0;
+    let semBehindSec = 0;
+    let semTotalSec = 0;
+    appState.weeks.forEach((w, twIdx) => {
+      appState.modules.forEach(mod => {
+        (w.cells?.[mod.shortName] || []).forEach((it, iIdx) => {
+          const logs = getTaskEffectiveTimeLogs(it, twIdx, mod.shortName, iIdx, true);
+          for (const [isoDay, s] of Object.entries(logs)) {
+            semTotalSec += s;
+            const lw = findWeekIndexByDate(new Date(`${isoDay}T12:00:00`));
+            if (lw !== -1) {
+              if (lw < twIdx) semAheadSec += s;
+              else if (lw > twIdx) semBehindSec += s;
+            }
+          }
+        });
+      });
+    });
+
+    const pPct = totalWeekSec > 0 ? Math.round((plannedWeekSec / totalWeekSec) * 100) : 0;
+    const aPct = totalWeekSec > 0 ? Math.round((aheadWeekSec / totalWeekSec) * 100) : 0;
+    const bPct = totalWeekSec > 0 ? Math.round((behindWeekSec / totalWeekSec) * 100) : 0;
+
+    const buildModChips = (mapObj) => Object.entries(mapObj).map(([mn, sec]) => {
+      const mi = appState.modules.findIndex(mm => mm.shortName === mn);
+      return `<span class="ahead-behind-mod-chip"><i class="ratio-swatch" style="background:${getModuleBaseColor(Math.max(0, mi))};"></i>${escapeHtml(mn)}: ${formatDurationHM(sec)}</span>`;
+    }).join('');
+
+    const buildRelRows = (arr, dirLbl) => arr.length === 0
+      ? `<div style="font-size:0.78rem; color:var(--text-muted);">Keine ${dirLbl} Zeit in dieser Woche.</div>`
+      : arr.map(e => `
+        <div class="ahead-behind-item-row" onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
+          <div style="min-width:0;">
+            <div style="font-weight:700; color:var(--text-main); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(e.shortName)}: ${escapeHtml(e.cleanText)}</div>
+            <div style="font-size:0.71rem; color:var(--text-muted);">aus ${escapeHtml(e.sourceWeekShort)}${e.workedDaysLabel ? ` • Tage: ${escapeHtml(e.workedDaysLabel)}` : ''}</div>
+          </div>
+          <strong style="flex-shrink:0;">${formatDurationHM(e.sec)}</strong>
+        </div>
+      `).join('');
+
+    aheadBehindEl.innerHTML = `
+      <div style="font-weight:800; color:var(--primary-dark); font-size:0.94rem;">⚖️ Extra-Analyse: Vorgearbeitet &amp; Nachgearbeitet (${escapeHtml(weekOneLine)})</div>
+      <div class="ahead-behind-stacked-bar">
+        <div class="ahead-behind-stacked-seg" style="width:${pPct}%; background:var(--primary, #C66A7A);" title="Planmäßig: ${formatDurationHM(plannedWeekSec)}"></div>
+        <div class="ahead-behind-stacked-seg" style="width:${aPct}%; background:${WORKED_AHEAD_COLOR};" title="Vorgearbeitet: ${formatDurationHM(aheadWeekSec)}"></div>
+        <div class="ahead-behind-stacked-seg" style="width:${bPct}%; background:${WORKED_BEHIND_COLOR};" title="Nachgearbeitet: ${formatDurationHM(behindWeekSec)}"></div>
+      </div>
+      <div class="ahead-behind-summary-row">
+        <span><i class="ratio-swatch" style="background:var(--primary, #C66A7A); vertical-align:middle; margin-right:4px;"></i>Planmäßig: ${formatDurationHM(plannedWeekSec)} (${pPct}%)</span>
+        <span style="color:#6d28d9;">⚡ Vorgearbeitet: ${formatDurationHM(aheadWeekSec)} (${aPct}%)</span>
+        <span style="color:#0369a1;">↩️ Nachgearbeitet: ${formatDurationHM(behindWeekSec)} (${bPct}%)</span>
+      </div>
+      <div class="ahead-behind-grid">
+        <div class="ahead-behind-col ahead">
+          <div class="ahead-behind-col-header"><span>⚡ Vorgearbeitet</span><span>${formatDurationHM(aheadWeekSec)} (${aPct}%)</span></div>
+          ${aheadEntries.length > 0 ? `<div class="ahead-behind-mod-chips">${buildModChips(aheadByMod)}</div>` : ''}
+          ${buildRelRows(aheadEntries, 'vorgearbeitete')}
+        </div>
+        <div class="ahead-behind-col behind">
+          <div class="ahead-behind-col-header"><span>↩️ Nachgearbeitet</span><span>${formatDurationHM(behindWeekSec)} (${bPct}%)</span></div>
+          ${behindEntries.length > 0 ? `<div class="ahead-behind-mod-chips">${buildModChips(behindByMod)}</div>` : ''}
+          ${buildRelRows(behindEntries, 'nachgearbeitete')}
+        </div>
+      </div>
+      <div class="ahead-behind-semester-footer">
+        <span>📊 <strong>Semester gesamt:</strong> ${formatDurationHM(semTotalSec)}</span>
+        <span>⚡ Vorgearbeitet gesamt: <strong>${formatDurationHM(semAheadSec)}</strong> · ↩️ Nachgearbeitet gesamt: <strong>${formatDurationHM(semBehindSec)}</strong></span>
+      </div>
+    `;
+
+    // Tagesgenaue Wochenübersicht aller Wochen mit Zeiterfassung
     let bottomOverviewEl = document.getElementById('timeStudioAllTrackedWeeksOverview');
     if (!bottomOverviewEl) {
       bottomOverviewEl = document.createElement('div');
@@ -2033,14 +2586,16 @@ function renderTimeStudioView() {
     }
 
     const trackedWeekColumns = [];
-    appState.weeks.forEach((w, wIdx) => {
+    appState.weeks.forEach((w, twIdx) => {
       let wSec = 0;
       const segments = [];
       appState.modules.forEach((mod, mIdx) => {
         const modColor = getModuleBaseColor(mIdx);
         let mSec = 0;
-        (w.cells?.[mod.shortName] || []).forEach((it, iIdx) => {
-          mSec += getTaskElapsedSeconds(it, wIdx, mod.shortName, iIdx);
+        appState.weeks.forEach((sw, swIdx) => {
+          (sw.cells?.[mod.shortName] || []).forEach((it, iIdx) => {
+            mSec += getTaskSecondsInWeek(it, swIdx, twIdx, mod.shortName, iIdx).totalSec;
+          });
         });
         if (mSec > 0) {
           wSec += mSec;
@@ -2653,6 +3208,7 @@ async function executeTaskMove(targetWeekIdx, targetMod, targetIndex) {
   }
   const srcList = appState.weeks[srcWeekIdx]?.cells[srcMod];
   if (!srcList || !srcList[srcIdx]) return;
+  materializeTaskTimeLogs(srcList[srcIdx], srcWeekIdx);
   const taskTextBeforeMove = stripModuleBracketsFromText(srcList[srcIdx].text, srcMod);
   if (srcWeekIdx !== targetWeekIdx || srcMod !== targetMod) {
     const oldExactSig = buildTaskSignature(srcMod, appState.weeks[srcWeekIdx].id, taskTextBeforeMove);
@@ -3060,6 +3616,7 @@ async function saveTaskFromModal() {
     const origItemIdx = parseInt(origItemStr, 10);
     const existingItem = appState.weeks[origWeekIdx]?.cells[origMod]?.[origItemIdx];
     if (existingItem) {
+      materializeTaskTimeLogs(existingItem, origWeekIdx);
       const oldTaskText = stripModuleBracketsFromText(existingItem.text, origMod);
       let movedDocsCount = 0;
       if (done && activeTaskTimer && activeTaskTimer.weekIdx === origWeekIdx && activeTaskTimer.shortName === origMod && activeTaskTimer.itemIdx === origItemIdx) {
@@ -3111,7 +3668,8 @@ async function saveTaskFromModal() {
     inProgress: inProgress,
     dueDate: dueDate,
     syncCalendar: syncCalendar,
-    elapsedSec: 0
+    elapsedSec: 0,
+    timeLogs: {}
   };
   const destList = appState.weeks[targetWeekIdx].cells[targetMod];
   const boundedPos = Math.min(Math.max(0, targetPos), destList.length);
