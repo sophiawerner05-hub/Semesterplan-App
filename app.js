@@ -143,48 +143,29 @@ async function initApp() {
 }
 
 function scrollAppToTop() {
-  const getExactStudioScrollTop = () => {
-    const studioCard = document.querySelector('#viewTime .pomodoro-studio-card');
-    if (!studioCard) return 0;
+  const scrollNow = () => {
+    try {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    } catch (e) {
+      window.scrollTo(0, 0);
+    }
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
 
-    const headerEl = document.getElementById('appMainHeader');
-    const bannerEl = document.getElementById('liveTrackingStickyBar');
-    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 0;
-    const bannerH = (bannerEl && bannerEl.classList.contains('active'))
-      ? bannerEl.getBoundingClientRect().height
-      : 0;
-    const desiredOffsetFromTop = headerH + bannerH + 68;
-
-    const cardRect = studioCard.getBoundingClientRect();
-    return Math.max(0, Math.round(window.scrollY + cardRect.top - desiredOffsetFromTop));
-  };
-
-  const applyScroll = () => {
-    const targetY = currentTab === 'time' ? getExactStudioScrollTop() : 0;
-
-    document.documentElement.scrollTop = targetY;
-    document.body.scrollTop = targetY;
     const mainEl = document.querySelector('main');
     if (mainEl) mainEl.scrollTop = 0;
+
     const containerEl = document.querySelector('.container');
     if (containerEl) containerEl.scrollTop = 0;
+
     const viewTime = document.getElementById('viewTime');
     if (viewTime) viewTime.scrollTop = 0;
-
-    try {
-      window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
-    } catch (e) {
-      window.scrollTo(0, targetY);
-    }
   };
 
-  applyScroll();
-  requestAnimationFrame(() => {
-    applyScroll();
-    requestAnimationFrame(applyScroll);
-  });
-  setTimeout(applyScroll, 60);
-  setTimeout(applyScroll, 180);
+  scrollNow();
+  requestAnimationFrame(scrollNow);
+  setTimeout(scrollNow, 50);
+  setTimeout(scrollNow, 150);
 }
 
 function ensureCheckboxAndTimeLayoutStyles() {
