@@ -58,6 +58,15 @@ function isTaskOverdue(weekIdx, item) {
   return Number(weekIdx) < Number(currentWeekIdx);
 }
 
+function getTaskVisualStatusClass(weekIdx, item) {
+  if (!item) return '';
+  if (item.done) return 'done';
+  if (item.inProgress || isTaskOverdue(weekIdx, item)) {
+    return isTaskOverdue(weekIdx, item) ? 'in-progress task-overdue' : 'in-progress';
+  }
+  return '';
+}
+
 async function initApp() {
   showLoading('Lade Semesterplan & Dokumente...');
   try {
@@ -134,38 +143,39 @@ async function initApp() {
 }
 
 function scrollAppToTop() {
-  const doScroll = () => {
-    try {
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    } catch (e) {
-      window.scrollTo(0, 0);
-    }
+  const scrollNow = () => {
+    window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
+
     const mainEl = document.querySelector('main');
-    if (mainEl && typeof mainEl.scrollTop === 'number') {
-      mainEl.scrollTop = 0;
-    }
+    if (mainEl) mainEl.scrollTop = 0;
+
+    const containerEl = document.querySelector('.container');
+    if (containerEl) containerEl.scrollTop = 0;
+
     const viewTime = document.getElementById('viewTime');
-    if (viewTime && typeof viewTime.scrollTop === 'number') {
-      viewTime.scrollTop = 0;
-    }
-    const topTarget =
-      document.querySelector('#viewTime .pomodoro-studio-card') ||
-      document.getElementById('viewTime');
-    if (currentTab === 'time' && topTarget && typeof topTarget.scrollIntoView === 'function') {
-      try {
-        topTarget.scrollIntoView({ behavior: 'instant', block: 'start' });
-      } catch (e) {
-        topTarget.scrollIntoView(true);
+    if (viewTime) viewTime.scrollTop = 0;
+
+    if (currentTab === 'time') {
+      const studioCard = document.querySelector('#viewTime .pomodoro-studio-card');
+      if (studioCard) {
+        const headerEl = document.getElementById('appMainHeader');
+        const bannerEl = document.getElementById('liveTrackingStickyBar');
+        const stickyOffset =
+          (headerEl ? headerEl.getBoundingClientRect().height : 0) +
+          (bannerEl && bannerEl.classList.contains('active') ? bannerEl.getBoundingClientRect().height : 0) +
+          16;
+        const targetTop = Math.max(0, window.scrollY + studioCard.getBoundingClientRect().top - stickyOffset);
+        window.scrollTo(0, targetTop);
       }
     }
   };
 
-  doScroll();
-  requestAnimationFrame(doScroll);
-  setTimeout(doScroll, 80);
-  setTimeout(doScroll, 220);
+  scrollNow();
+  requestAnimationFrame(scrollNow);
+  setTimeout(scrollNow, 60);
+  setTimeout(scrollNow, 180);
 }
 
 function ensureCheckboxAndTimeLayoutStyles() {
@@ -185,28 +195,40 @@ function ensureCheckboxAndTimeLayoutStyles() {
     .task-item .task-text {
       cursor: pointer;
     }
-    .task-item.task-overdue {
-      background: rgba(217, 119, 6, 0.12) !important;
+    .task-item.task-overdue,
+    .task-item.task-overdue.in-progress {
+      background: rgba(245, 158, 11, 0.16) !important;
       border-left: 4px solid #d97706 !important;
-      border-color: rgba(217, 119, 6, 0.35) !important;
+      border-color: rgba(217, 119, 6, 0.42) !important;
     }
-    .task-item.task-overdue .task-text {
+    .task-item.task-overdue .task-text,
+    .task-item.task-overdue.in-progress .task-text {
       color: #92400e !important;
       font-weight: 600;
     }
     [data-theme="dark"] .task-item.task-overdue,
+    [data-theme="dark"] .task-item.task-overdue.in-progress,
     [data-theme="obsidian"] .task-item.task-overdue,
+    [data-theme="obsidian"] .task-item.task-overdue.in-progress,
     [data-theme="cosmos"] .task-item.task-overdue,
+    [data-theme="cosmos"] .task-item.task-overdue.in-progress,
     [data-theme="amethyst"] .task-item.task-overdue,
-    [data-theme="espresso"] .task-item.task-overdue {
-      background: rgba(245, 158, 11, 0.16) !important;
+    [data-theme="amethyst"] .task-item.task-overdue.in-progress,
+    [data-theme="espresso"] .task-item.task-overdue,
+    [data-theme="espresso"] .task-item.task-overdue.in-progress {
+      background: rgba(245, 158, 11, 0.2) !important;
       border-left-color: #f59e0b !important;
     }
     [data-theme="dark"] .task-item.task-overdue .task-text,
+    [data-theme="dark"] .task-item.task-overdue.in-progress .task-text,
     [data-theme="obsidian"] .task-item.task-overdue .task-text,
+    [data-theme="obsidian"] .task-item.task-overdue.in-progress .task-text,
     [data-theme="cosmos"] .task-item.task-overdue .task-text,
+    [data-theme="cosmos"] .task-item.task-overdue.in-progress .task-text,
     [data-theme="amethyst"] .task-item.task-overdue .task-text,
-    [data-theme="espresso"] .task-item.task-overdue .task-text {
+    [data-theme="amethyst"] .task-item.task-overdue.in-progress .task-text,
+    [data-theme="espresso"] .task-item.task-overdue .task-text,
+    [data-theme="espresso"] .task-item.task-overdue.in-progress .task-text {
       color: #fcd34d !important;
     }
     .time-studio-docs-panel {
@@ -263,16 +285,16 @@ function ensureCheckboxAndTimeLayoutStyles() {
     .vertical-bar-chart {
       display: flex;
       align-items: flex-end;
-      justify-content: space-between;
-      gap: 8px;
-      height: 170px;
-      padding: 10px 6px 4px 6px;
+      justify-content: flex-start;
+      gap: 10px;
+      height: 185px;
+      padding: 12px 8px 6px 8px;
       border-bottom: 1px solid var(--primary-border);
       overflow-x: auto;
     }
     .vertical-bar-col {
-      flex: 1 1 0;
-      min-width: 44px;
+      flex: 0 0 auto;
+      min-width: 58px;
       height: 100%;
       display: flex;
       flex-direction: column;
@@ -281,26 +303,25 @@ function ensureCheckboxAndTimeLayoutStyles() {
       gap: 4px;
     }
     .vertical-bar-val {
-      font-size: 0.68rem;
+      font-size: 0.7rem;
       font-weight: 700;
       color: var(--primary-dark);
       white-space: nowrap;
     }
     .vertical-bar-stack {
-      width: 100%;
-      max-width: 34px;
+      width: 34px;
       display: flex;
       flex-direction: column-reverse;
       justify-content: flex-start;
       border-radius: 6px 6px 2px 2px;
       overflow: hidden;
       background: var(--primary-light, #fdf2f4);
-      min-height: 4px;
+      min-height: 6px;
       transition: height 0.2s ease;
     }
     .vertical-bar-seg {
       width: 100%;
-      min-height: 2px;
+      min-height: 4px;
     }
     .vertical-bar-axis-label {
       font-size: 0.7rem;
@@ -308,7 +329,7 @@ function ensureCheckboxAndTimeLayoutStyles() {
       color: var(--text-muted);
       text-align: center;
       white-space: nowrap;
-      max-width: 76px;
+      max-width: 84px;
       overflow: hidden;
       text-overflow: ellipsis;
     }
@@ -1519,16 +1540,16 @@ function getDayIndexInWeek(item, weekIdx) {
 
 function buildVerticalStackedBarChartHtml(columns, maxSec) {
   const safeMax = Math.max(1, maxSec);
-  const maxBarPx = 115;
+  const maxBarPx = 120;
 
   const colsHtml = columns.map(col => {
     const totalHeightPx = col.totalSec > 0
-      ? Math.max(8, Math.round((col.totalSec / safeMax) * maxBarPx))
-      : 0;
+      ? Math.max(14, Math.round((col.totalSec / safeMax) * maxBarPx))
+      : 4;
     const segmentsHtml = (col.segments || [])
       .filter(seg => seg.sec > 0)
       .map(seg => {
-        const segHeightPx = Math.max(3, Math.round((seg.sec / col.totalSec) * totalHeightPx));
+        const segHeightPx = Math.max(6, Math.round((seg.sec / col.totalSec) * totalHeightPx));
         return `<div class="vertical-bar-seg" style="height:${segHeightPx}px; background:${seg.color};" title="${escapeAttr(seg.label)}: ${formatDurationHM(seg.sec)}"></div>`;
       }).join('');
 
@@ -1800,11 +1821,12 @@ function renderTimeStudioView() {
               activeTaskTimer.weekIdx === e.weekIdx &&
               activeTaskTimer.shortName === e.shortName &&
               activeTaskTimer.itemIdx === e.itemIdx;
-            const inProgBadge = (!e.item.done && e.item.inProgress)
+            const overdueFlag = isTaskOverdue(e.weekIdx, e.item);
+            const inProgBadge = (!e.item.done && (e.item.inProgress || overdueFlag))
               ? `<span class="inprogress-tag">⏳ Angefangen${e.isEarlyStarted ? ` (${escapeHtml(e.sourceWeekShort)})` : ''}</span>`
               : '';
-            const overdueCls = isTaskOverdue(e.weekIdx, e.item) ? ' task-overdue' : '';
-            const statusClass = `${e.item.done ? 'done' : (e.item.inProgress ? 'in-progress' : '')}${overdueCls} ${(isRunningThis || isSelected) ? 'timer-running' : ''}`;
+            const statusCls = getTaskVisualStatusClass(e.weekIdx, e.item);
+            const statusClass = `${statusCls} ${(isRunningThis || isSelected) ? 'timer-running' : ''}`;
 
             const taskDocs = typeof getDocsForTask === 'function'
               ? getDocsForTask(e.weekIdx, e.shortName, e.cleanText)
@@ -1890,8 +1912,8 @@ function renderTimeStudioView() {
 
     if (trackedWeekColumns.length === 0) {
       bottomOverviewEl.innerHTML = `
-        <div style="font-weight:800; color:var(--primary-dark); font-size:0.92rem;">📊 Wochenübersicht (erfasste Zeiten)</div>
-        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:6px;">Noch in keiner Woche Zeit erfasst.</p>
+        <div style="font-weight:800; color:var(--primary-dark); font-size:0.92rem;">📊 Wochenübersicht aller Wochen mit Zeiterfassung</div>
+        <p style="font-size:0.8rem; color:var(--text-muted); margin-top:6px;">Noch in keiner Woche Zeit erfasst. Starte einen Timer oder trage eine Zeit ein, um den Wochenvergleich zu sehen.</p>
       `;
     } else {
       const maxWeekSec = Math.max(1, ...trackedWeekColumns.map(x => x.totalSec));
@@ -2239,7 +2261,8 @@ function renderTable(stats) {
             const cleanItemText = stripModuleBracketsFromText(item.text, mod.shortName);
             const isTestat = /testat\s*\d+/i.test(cleanItemText);
             const badgeHtml = isTestat ? `<span class="testat-tag">TESTAT</span>` : '';
-            const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
+            const overdueFlag = isTaskOverdue(wIdx, item);
+            const inProgBadge = (!item.done && (item.inProgress || overdueFlag)) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
             const elapsedSec = getTaskElapsedSeconds(item, wIdx, mod.shortName, idx);
             const isRunningThis = activeTaskTimer &&
               activeTaskTimer.weekIdx === wIdx &&
@@ -2248,8 +2271,8 @@ function renderTable(stats) {
             const timeBadgeHtml = elapsedSec > 0
               ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>`
               : '';
-            const overdueCls = isTaskOverdue(wIdx, item) ? ' task-overdue' : '';
-            const statusClass = `${item.done ? 'done' : (item.inProgress ? 'in-progress' : '')}${overdueCls} ${isRunningThis ? 'timer-running' : ''}`;
+            const statusCls = getTaskVisualStatusClass(wIdx, item);
+            const statusClass = `${statusCls} ${isRunningThis ? 'timer-running' : ''}`;
 
             const taskDocs = typeof getDocsForTask === 'function'
               ? getDocsForTask(wIdx, mod.shortName, cleanItemText)
@@ -2576,9 +2599,9 @@ function renderFocusView() {
       weekTotal++;
       if (item.done) weekDone++;
       const cleanItemText = stripModuleBracketsFromText(item.text, mod.shortName);
-      const overdueCls = isTaskOverdue(selIdx, item) ? ' task-overdue' : '';
-      const statusClass = (item.done ? 'done' : (item.inProgress ? 'in-progress' : '')) + overdueCls;
-      const inProgBadge = (!item.done && item.inProgress) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
+      const overdueFlag = isTaskOverdue(selIdx, item);
+      const statusClass = getTaskVisualStatusClass(selIdx, item);
+      const inProgBadge = (!item.done && (item.inProgress || overdueFlag)) ? `<span class="inprogress-tag">⏳ Angefangen</span>` : '';
       const elapsedSec = getTaskElapsedSeconds(item, selIdx, mod.shortName, idx);
       const timeBadge = elapsedSec > 0 ? `<span class="task-time-badge">⏱️ ${formatDurationHM(elapsedSec)}</span>` : '';
       const isRunningThis = activeTaskTimer &&
@@ -2643,11 +2666,11 @@ function renderFocusView() {
           const taskDocs = getDocsForTask(wIdx, mod.shortName, cleanItemText);
           const docsChipsHtml = renderTaskDocChipsHtml(taskDocs, `ovd_${wIdx}_${mod.shortName.replace(/\s+/g, '')}_${idx}`);
           return `
-            <li class="task-item task-overdue ${item.inProgress ? 'in-progress' : ''}">
+            <li class="task-item task-overdue in-progress">
               <div class="task-main-row">
                 <input type="checkbox" class="task-checkbox" onclick="event.stopPropagation();" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
                 <span class="task-text" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
-                  ${escapeHtml(cleanItemText)} ${item.inProgress ? '<span class="inprogress-tag">⏳ Angefangen</span>' : ''}
+                  ${escapeHtml(cleanItemText)} <span class="inprogress-tag">⏳ Angefangen</span>
                 </span>
               </div>
               ${docsChipsHtml}
