@@ -100,9 +100,6 @@ function getAppScrollTop() {
 
 function applyScrollPositionImmediate(targetY = 0) {
   const y = Math.max(0, Math.round(Number(targetY) || 0));
-  const htmlEl = document.documentElement;
-  const prevBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
-  if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
 
   window.scrollTo(0, y);
   if (document.scrollingElement) document.scrollingElement.scrollTop = y;
@@ -110,15 +107,15 @@ function applyScrollPositionImmediate(targetY = 0) {
   if (document.body) document.body.scrollTop = y;
 
   if (y === 0) {
-    // Jeden eventuell gescrollten Wrapper-Container (außer offenen Modals) zuverlässig auf 0 setzen
-    document.querySelectorAll('main, section, div').forEach(el => {
+    document.querySelectorAll('main, section, div, article, aside').forEach(el => {
       if (el.scrollTop > 0 && !el.closest('.modal-backdrop.open')) {
         el.scrollTop = 0;
       }
     });
+    if (window.scrollY > 0 && document.body && typeof document.body.scrollIntoView === 'function') {
+      document.body.scrollIntoView(true);
+    }
   }
-
-  if (htmlEl) htmlEl.style.scrollBehavior = prevBehavior;
 }
 
 function setAppScrollTop(targetY = 0, lockDuringRestore = true) {
@@ -134,13 +131,13 @@ function setAppScrollTop(targetY = 0, lockDuringRestore = true) {
     requestAnimationFrame(() => applyScrollPositionImmediate(y));
   });
   setTimeout(() => applyScrollPositionImmediate(y), 50);
-  setTimeout(() => applyScrollPositionImmediate(y), 150);
+  setTimeout(() => applyScrollPositionImmediate(y), 160);
 
   if (lockDuringRestore) {
     tabScrollUnlockTimer = setTimeout(() => {
       isRestoringTabScroll = false;
       tabScrollUnlockTimer = null;
-    }, 280);
+    }, 300);
   }
 }
 
@@ -240,6 +237,7 @@ function ensureCheckboxAndTimeLayoutStyles() {
   style.textContent = `
     html, body, #viewTime, #viewTable, #viewFocus, #viewDocs, #viewEmail {
       overflow-anchor: none !important;
+      scroll-behavior: auto !important;
     }
     .task-item input.task-checkbox {
       width: 22px;
@@ -1343,15 +1341,21 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
   const tSel = document.getElementById('timeWeekSelect');
   if (tSel) tSel.value = String(weekIdx);
 
-  if (currentTab !== 'time') {
-    switchTab('time', { forceTop: true });
-  } else {
-    renderAll();
-    updatePomodoroUI(false);
-    updateCustomTimerUI(false);
+  try {
+    if (currentTab !== 'time') {
+      switchTab('time', { forceTop: true });
+    } else {
+      renderAll();
+      updatePomodoroUI(false);
+      updateCustomTimerUI(false);
+    }
+  } finally {
     tabScrollPositions.time = 0;
     setAppScrollTop(0, true);
   }
+
+  const cleanTxt = stripModuleBracketsFromText(item.text, shortName);
+  showToast(`📌 Ausgewählt: ${shortName} – ${cleanTxt}`);
 }
 
 function startSelectedTaskPomodoro() {
