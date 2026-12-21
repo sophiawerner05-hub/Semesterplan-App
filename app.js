@@ -23,6 +23,8 @@ var tabScrollPositions = {
   docs: 0,
   email: 0
 };
+var isRestoringTabScroll = false;
+var tabScrollUnlockTimer = null;
 
 const POMODORO_PRESETS = {
   '25_5':  { label: '25 / 5 Min. (Klassisch)',   focusMin: 25, shortMin: 5,  longMin: 15 },
@@ -76,7 +78,7 @@ function getTaskVisualStatusClass(weekIdx, item) {
 }
 
 /* =========================================================
-   UNABHÄNGIGES SCROLL-MANAGEMENT PRO ANSICHT
+   UNABHÄNGIGES SCROLL-MANAGEMENT PRO ANSICHT (MIT SPERRE)
    ========================================================= */
 function getScrollableAncestors() {
   const set = new Set();
@@ -113,48 +115,63 @@ function getAppScrollTop() {
   return 0;
 }
 
-function setAppScrollTop(targetY = 0) {
+function applyScrollPositionImmediate(targetY = 0) {
   const y = Math.max(0, Math.round(Number(targetY) || 0));
-  const applyNow = () => {
-    const htmlEl = document.documentElement;
-    const prevBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
-    if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
+  const htmlEl = document.documentElement;
+  const prevBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
+  if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
 
-    try {
-      window.scrollTo({ top: y, left: 0, behavior: 'instant' });
-    } catch (e) {
-      window.scrollTo(0, y);
-    }
+  try {
+    window.scrollTo({ top: y, left: 0, behavior: 'instant' });
+  } catch (e) {
+    window.scrollTo(0, y);
+  }
 
-    if (document.scrollingElement) document.scrollingElement.scrollTop = y;
-    if (document.documentElement) document.documentElement.scrollTop = y;
-    if (document.body) document.body.scrollTop = y;
+  if (document.scrollingElement) document.scrollingElement.scrollTop = y;
+  if (document.documentElement) document.documentElement.scrollTop = y;
+  if (document.body) document.body.scrollTop = y;
 
+  if (y === 0) {
     getScrollableAncestors().forEach(el => {
       if (el !== document.documentElement && el !== document.body && el !== document.scrollingElement) {
         if (typeof el.scrollTop === 'number') {
-          el.scrollTop = y === 0 ? 0 : el.scrollTop;
+          el.scrollTop = 0;
         }
       }
     });
+  }
 
-    if (htmlEl) htmlEl.style.scrollBehavior = prevBehavior;
-  };
+  if (htmlEl) htmlEl.style.scrollBehavior = prevBehavior;
+}
 
-  applyNow();
+function setAppScrollTop(targetY = 0, lockDuringRestore = true) {
+  const y = Math.max(0, Math.round(Number(targetY) || 0));
+  if (lockDuringRestore) {
+    isRestoringTabScroll = true;
+    if (tabScrollUnlockTimer) clearTimeout(tabScrollUnlockTimer);
+  }
+
+  applyScrollPositionImmediate(y);
   requestAnimationFrame(() => {
-    applyNow();
-    requestAnimationFrame(applyNow);
+    applyScrollPositionImmediate(y);
+    requestAnimationFrame(() => applyScrollPositionImmediate(y));
   });
-  setTimeout(applyNow, 60);
-  setTimeout(applyNow, 180);
+  setTimeout(() => applyScrollPositionImmediate(y), 60);
+  setTimeout(() => applyScrollPositionImmediate(y), 160);
+
+  if (lockDuringRestore) {
+    tabScrollUnlockTimer = setTimeout(() => {
+      isRestoringTabScroll = false;
+      tabScrollUnlockTimer = null;
+    }, 280);
+  }
 }
 
 function scrollAppToTop() {
   if (currentTab && Object.prototype.hasOwnProperty.call(tabScrollPositions, currentTab)) {
     tabScrollPositions[currentTab] = 0;
   }
-  setAppScrollTop(0);
+  setAppScrollTop(0, true);
 }
 
 async function initApp() {
@@ -200,6 +217,7 @@ async function initApp() {
     });
 
     window.addEventListener('scroll', () => {
+      if (isRestoringTabScroll) return;
       if (currentTab && Object.prototype.hasOwnProperty.call(tabScrollPositions, currentTab)) {
         tabScrollPositions[currentTab] = getAppScrollTop();
       }
@@ -1351,7 +1369,7 @@ function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMo
     updatePomodoroUI(false);
     updateCustomTimerUI(false);
     tabScrollPositions.time = 0;
-    setAppScrollTop(0);
+    setAppScrollTop(0, true);
   }
 }
 
@@ -2030,9 +2048,26 @@ function renderTimeStudioView() {
 
 function switchTab(tabName, options = {}) {
   const prevTab = currentTab;
-  if (prevTab && prevTab !== tabName && Object.prototype.hasOwnProperty.call(tabScrollPositions, prevTab)) {
+  if (prevTab && prevTab !== tabName && !isRestoringTabScroll && Object.prototype.hasOwnProperty.call(tabScrollPositions, prevTab)) {
     tabScrollPositions[prevTab] = getAppScrollTop();
   }
+
+  // Sperren und vor dem Umschalten auf 0 setzen, damit der Browser beim Schrumpfen der Seite
+  // nicht den alten Scroll-Wert auf die neue Ansicht klemmt.
+  isRestoringTabScroll = true;
+  if (tabScrollUnlockTimer) {
+    clearTimeout(tabScrollUnlockTimer);
+    tabScrollUnlockTimer = null;
+  }
+
+  const targetY = options.forceTop
+    ? 0
+    : (Object.prototype.hasOwnProperty.call(tabScrollPositions, tabName) ? tabScrollPositions[tabName] : 0);
+  if (options.forceTop && Object.prototype.hasOwnProperty.call(tabScrollPositions, tabName)) {
+    tabScrollPositions[tabName] = 0;
+  }
+
+  applyScrollPositionImmediate(0);
 
   currentTab = tabName;
   const isDocsView = (tabName === 'docs');
@@ -2068,14 +2103,7 @@ function switchTab(tabName, options = {}) {
 
   updateStickyOffsets();
   renderAll();
-
-  const targetY = options.forceTop
-    ? 0
-    : (Object.prototype.hasOwnProperty.call(tabScrollPositions, tabName) ? tabScrollPositions[tabName] : 0);
-  if (options.forceTop && Object.prototype.hasOwnProperty.call(tabScrollPositions, tabName)) {
-    tabScrollPositions[tabName] = 0;
-  }
-  setAppScrollTop(targetY);
+  setAppScrollTop(targetY, true);
 }
 
 function openModuleDocsDirectly(shortName, event) {
