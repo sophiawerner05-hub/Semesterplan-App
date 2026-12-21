@@ -1,9 +1,10 @@
 /* =========================================================
    UNTERPROGRAMM 6: HAUPTSTEUERUNG, DAUERHAFTES AUFGABEN-LÖSCHEN,
-   WIEDERHERSTELLEN, ZEITERFASSUNG, POMODORO-FÜLLUHR,
-   UNABHÄNGIGER AUFGABEN-TIMER (HINTERGRUND-SICHER),
-   WOCHENKREIS, VERTIKALE TAGES- & WOCHENBALKEN, AUFGABEN-ORDNER
-   & GERÄTE-VARIANTEN (app.js)
+   WIEDERHERSTELLEN, ZEITERFASSUNG (TAGESGENAUE TIMELOGS),
+   POMODORO-FÜLLUHR, UNABHÄNGIGER AUFGABEN-TIMER (HINTERGRUND-SICHER),
+   DOPPEL-WOCHENKREIS, VERTIKALE TAGES- & WOCHENBALKEN,
+   VORGEARBEITET-/NACHGEARBEITET-ANALYSE (NUR IN #viewTime),
+   AUFGABEN-ORDNER & GERÄTE-VARIANTEN (app.js)
    ========================================================= */
 var draggedTaskInfo = null;
 var searchDebounceTimer = null;
@@ -70,10 +71,7 @@ function getLocalIsoDate(dateObj = new Date()) {
     return dateObj.slice(0, 10);
   }
   const d = (dateObj instanceof Date && !isNaN(dateObj.getTime())) ? dateObj : new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function getTaskFallbackDateIso(item, taskWeekIdx) {
@@ -96,22 +94,16 @@ function getTaskEffectiveTimeLogs(item, taskWeekIdx, shortName = '', itemIdx = -
       }
     }
   }
-
   const loggedSum = Object.values(map).reduce((s, v) => s + v, 0);
   const flatSec = Math.max(0, Math.floor(Number(item?.elapsedSec) || 0));
   if (flatSec > loggedSum) {
     const fallbackIso = getTaskFallbackDateIso(item, taskWeekIdx);
     map[fallbackIso] = (map[fallbackIso] || 0) + (flatSec - loggedSum);
   }
-
   if (
-    includeLiveStopwatch &&
-    activeTaskTimer &&
-    trackingMode === 'stopwatch' &&
-    activeTaskTimer.weekIdx === taskWeekIdx &&
-    shortName &&
-    activeTaskTimer.shortName === shortName &&
-    activeTaskTimer.itemIdx === itemIdx
+    includeLiveStopwatch && activeTaskTimer && trackingMode === 'stopwatch' &&
+    activeTaskTimer.weekIdx === taskWeekIdx && shortName &&
+    activeTaskTimer.shortName === shortName && activeTaskTimer.itemIdx === itemIdx
   ) {
     const liveDelta = Math.max(0, Math.floor((Date.now() - activeTaskTimer.startedAt) / 1000));
     if (liveDelta > 0) {
@@ -119,7 +111,6 @@ function getTaskEffectiveTimeLogs(item, taskWeekIdx, shortName = '', itemIdx = -
       map[todayIso] = (map[todayIso] || 0) + liveDelta;
     }
   }
-
   return map;
 }
 
@@ -224,18 +215,10 @@ function getTaskVisualStatusClass(weekIdx, item) {
    UNABHÄNGIGES SCROLL-MANAGEMENT PRO ANSICHT (MIT SPERRE)
    ========================================================= */
 function getAppScrollTop() {
-  if (typeof window.scrollY === 'number' && window.scrollY > 0) {
-    return Math.round(window.scrollY);
-  }
-  if (document.scrollingElement && document.scrollingElement.scrollTop > 0) {
-    return Math.round(document.scrollingElement.scrollTop);
-  }
-  if (document.documentElement && document.documentElement.scrollTop > 0) {
-    return Math.round(document.documentElement.scrollTop);
-  }
-  if (document.body && document.body.scrollTop > 0) {
-    return Math.round(document.body.scrollTop);
-  }
+  if (typeof window.scrollY === 'number' && window.scrollY > 0) return Math.round(window.scrollY);
+  if (document.scrollingElement && document.scrollingElement.scrollTop > 0) return Math.round(document.scrollingElement.scrollTop);
+  if (document.documentElement && document.documentElement.scrollTop > 0) return Math.round(document.documentElement.scrollTop);
+  if (document.body && document.body.scrollTop > 0) return Math.round(document.body.scrollTop);
   const mainEl = document.querySelector('main');
   if (mainEl && mainEl.scrollTop > 0) return Math.round(mainEl.scrollTop);
   return 0;
@@ -243,17 +226,13 @@ function getAppScrollTop() {
 
 function applyScrollPositionImmediate(targetY = 0) {
   const y = Math.max(0, Math.round(Number(targetY) || 0));
-
   window.scrollTo(0, y);
   if (document.scrollingElement) document.scrollingElement.scrollTop = y;
   if (document.documentElement) document.documentElement.scrollTop = y;
   if (document.body) document.body.scrollTop = y;
-
   if (y === 0) {
     document.querySelectorAll('main, section, div, article, aside').forEach(el => {
-      if (el.scrollTop > 0 && !el.closest('.modal-backdrop.open')) {
-        el.scrollTop = 0;
-      }
+      if (el.scrollTop > 0 && !el.closest('.modal-backdrop.open')) el.scrollTop = 0;
     });
     if (window.scrollY > 0 && document.body && typeof document.body.scrollIntoView === 'function') {
       document.body.scrollIntoView(true);
@@ -267,7 +246,6 @@ function setAppScrollTop(targetY = 0, lockDuringRestore = true) {
     isRestoringTabScroll = true;
     if (tabScrollUnlockTimer) clearTimeout(tabScrollUnlockTimer);
   }
-
   applyScrollPositionImmediate(y);
   requestAnimationFrame(() => {
     applyScrollPositionImmediate(y);
@@ -275,7 +253,6 @@ function setAppScrollTop(targetY = 0, lockDuringRestore = true) {
   });
   setTimeout(() => applyScrollPositionImmediate(y), 50);
   setTimeout(() => applyScrollPositionImmediate(y), 160);
-
   if (lockDuringRestore) {
     tabScrollUnlockTimer = setTimeout(() => {
       isRestoringTabScroll = false;
@@ -297,9 +274,7 @@ function getTimeStudioCardScrollTarget() {
     stickyBottom = toolbarEl.getBoundingClientRect().bottom;
   } else {
     if (headerEl) stickyBottom += headerEl.getBoundingClientRect().height;
-    if (bannerEl && bannerEl.classList.contains('active')) {
-      stickyBottom += bannerEl.getBoundingClientRect().height;
-    }
+    if (bannerEl && bannerEl.classList.contains('active')) stickyBottom += bannerEl.getBoundingClientRect().height;
   }
 
   const cardDocTop = studioCard.getBoundingClientRect().top + getAppScrollTop();
@@ -309,13 +284,11 @@ function getTimeStudioCardScrollTarget() {
 function scrollToTimeStudioCard() {
   isRestoringTabScroll = true;
   if (tabScrollUnlockTimer) clearTimeout(tabScrollUnlockTimer);
-
   const alignNow = () => {
     const targetY = getTimeStudioCardScrollTarget();
     tabScrollPositions.time = targetY;
     applyScrollPositionImmediate(targetY);
   };
-
   alignNow();
   requestAnimationFrame(() => {
     alignNow();
@@ -323,7 +296,6 @@ function scrollToTimeStudioCard() {
   });
   setTimeout(alignNow, 60);
   setTimeout(alignNow, 180);
-
   tabScrollUnlockTimer = setTimeout(() => {
     isRestoringTabScroll = false;
     tabScrollUnlockTimer = null;
@@ -393,24 +365,16 @@ async function initApp() {
         updatePomodoroUI(true);
         updateCustomTimerUI(true);
         updateLiveTrackingBanner();
-        if (currentTab === 'time' || currentTab === 'table' || currentTab === 'focus') {
-          renderAll();
-        }
+        if (currentTab === 'time' || currentTab === 'table' || currentTab === 'focus') renderAll();
       }
     });
 
     document.addEventListener('click', (e) => {
       const themeContainer = document.getElementById('themeDropdownContainer');
       const themeMenu = document.getElementById('themeMenu');
-      if (themeContainer && themeMenu && !themeContainer.contains(e.target)) {
-        themeMenu.classList.add('hidden');
-      }
-      if (!e.target.closest('.task-menu-wrapper')) {
-        closeAllTaskActionMenus();
-      }
-      if (!e.target.closest('.doc-menu-wrapper')) {
-        if (typeof closeAllDocActionMenus === 'function') closeAllDocActionMenus();
-      }
+      if (themeContainer && themeMenu && !themeContainer.contains(e.target)) themeMenu.classList.add('hidden');
+      if (!e.target.closest('.task-menu-wrapper')) closeAllTaskActionMenus();
+      if (!e.target.closest('.doc-menu-wrapper') && typeof closeAllDocActionMenus === 'function') closeAllDocActionMenus();
     });
   } catch (err) {
     console.error('Fehler beim Starten der App:', err);
@@ -425,44 +389,17 @@ function ensureCheckboxAndTimeLayoutStyles() {
   style.id = 'customTaskCheckboxAndTimeStyles';
   const dm = ':is([data-theme="dark"],[data-theme="obsidian"],[data-theme="cosmos"],[data-theme="amethyst"],[data-theme="espresso"])';
   style.textContent = `
-    html, body, #viewTime, #viewTable, #viewFocus, #viewDocs, #viewEmail {
-      overflow-anchor: none !important;
-      scroll-behavior: auto !important;
-    }
-    .task-item input.task-checkbox {
-      width: 22px;
-      height: 22px;
-      min-width: 22px;
-      min-height: 22px;
-      cursor: pointer;
-      accent-color: var(--primary, #C66A7A);
-      margin-right: 6px;
-    }
-    .task-item,
-    .task-item .task-main-row,
-    .task-item .task-text {
-      cursor: pointer;
-    }
-    .task-item.in-progress,
-    .task-item.in-progress.task-overdue {
-      background: #fef3c7 !important;
-      border-left: 4px solid #f59e0b !important;
-      border-color: #f59e0b !important;
-    }
-    .task-item.in-progress .task-text,
-    .task-item.in-progress.task-overdue .task-text {
-      color: #78350f !important;
-      font-weight: 600;
-    }
-    .task-item.task-overdue:not(.in-progress) {
-      background: #fee2e2 !important;
-      border-left: 4px solid #dc2626 !important;
-      border-color: #ef4444 !important;
-    }
-    .task-item.task-overdue:not(.in-progress) .task-text {
-      color: #7f1d1d !important;
-      font-weight: 600;
-    }
+    html, body, #viewTime, #viewTable, #viewFocus, #viewDocs, #viewEmail { overflow-anchor: none !important; scroll-behavior: auto !important; }
+    .task-item input.task-checkbox { width: 22px; height: 22px; min-width: 22px; min-height: 22px; cursor: pointer; accent-color: var(--primary, #C66A7A); margin-right: 6px; }
+    .task-item, .task-item .task-main-row, .task-item .task-text { cursor: pointer; }
+    .task-item.in-progress, .task-item.in-progress.task-overdue { background: #fef3c7 !important; border-left: 4px solid #f59e0b !important; border-color: #f59e0b !important; }
+    .task-item.in-progress .task-text, .task-item.in-progress.task-overdue .task-text { color: #78350f !important; font-weight: 600; }
+    .task-item.task-overdue:not(.in-progress) { background: #fee2e2 !important; border-left: 4px solid #dc2626 !important; border-color: #ef4444 !important; }
+    .task-item.task-overdue:not(.in-progress) .task-text { color: #7f1d1d !important; font-weight: 600; }
+    ${dm} .task-item.in-progress, ${dm} .task-item.in-progress.task-overdue { background: rgba(245, 158, 11, 0.24) !important; border-left-color: #fbbf24 !important; border-color: rgba(251, 191, 36, 0.55) !important; }
+    ${dm} .task-item.in-progress .task-text, ${dm} .task-item.in-progress.task-overdue .task-text { color: #fde68a !important; }
+    ${dm} .task-item.task-overdue:not(.in-progress) { background: rgba(239, 68, 68, 0.24) !important; border-left-color: #f87171 !important; border-color: rgba(248, 113, 113, 0.55) !important; }
+    ${dm} .task-item.task-overdue:not(.in-progress) .task-text { color: #fecaca !important; }
     /* Sonderfarben AUSSCHLIESSLICH in der Zeiterfassungs-/Analyseansicht (#viewTime) */
     #viewTime .task-item.task-worked-ahead, #viewTime .ratio-row-ahead { background: #f3e8ff !important; border-left: 4px solid #7c3aed !important; border-color: rgba(124, 58, 237, 0.42) !important; }
     #viewTime .task-item.task-worked-ahead .task-text { color: #4c1d95 !important; font-weight: 600; }
@@ -508,10 +445,6 @@ function ensureCheckboxAndTimeLayoutStyles() {
     .ahead-behind-item-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 8px; background: var(--card-bg, #fff); border: 1px solid var(--primary-border); font-size: 0.79rem; cursor: pointer; }
     .ahead-behind-item-row:hover { border-color: var(--primary, #C66A7A); }
     .ahead-behind-semester-footer { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--primary-border); font-size: 0.78rem; color: var(--text-muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
-    ${dm} .task-item.in-progress, ${dm} .task-item.in-progress.task-overdue { background: rgba(245, 158, 11, 0.24) !important; border-left-color: #fbbf24 !important; border-color: rgba(251, 191, 36, 0.55) !important; }
-    ${dm} .task-item.in-progress .task-text, ${dm} .task-item.in-progress.task-overdue .task-text { color: #fde68a !important; }
-    ${dm} .task-item.task-overdue:not(.in-progress) { background: rgba(239, 68, 68, 0.24) !important; border-left-color: #f87171 !important; border-color: rgba(248, 113, 113, 0.55) !important; }
-    ${dm} .task-item.task-overdue:not(.in-progress) .task-text { color: #fecaca !important; }
     ${dm} #viewTime .task-item.task-worked-ahead, ${dm} #viewTime .ratio-row-ahead { background: rgba(139, 92, 246, 0.22) !important; border-left-color: #a78bfa !important; border-color: rgba(167, 139, 250, 0.5) !important; }
     ${dm} #viewTime .task-item.task-worked-ahead .task-text, ${dm} .ahead-behind-col.ahead .ahead-behind-col-header { color: #ede9fe !important; }
     ${dm} #viewTime .task-item.task-worked-behind, ${dm} #viewTime .ratio-row-behind { background: rgba(14, 165, 233, 0.22) !important; border-left-color: #38bdf8 !important; border-color: rgba(56, 189, 248, 0.5) !important; }
@@ -974,7 +907,7 @@ function markTaskStartedIfOpen(item) {
 function ensureEditTaskTimeModalExists() {
   let modalEl = document.getElementById('editTaskTimeModal');
   if (!modalEl) {
-    const modalHtml = `
+    document.body.insertAdjacentHTML('beforeend', `
       <div class="modal-backdrop" id="editTaskTimeModal">
         <div class="modal">
           <div class="modal-header">
@@ -988,22 +921,10 @@ function ensureEditTaskTimeModalExists() {
             <input type="hidden" id="timeEditOrigDate" value="">
             <p id="timeEditTaskLabel" style="font-weight:700; margin-bottom:12px; color:var(--primary-dark);"></p>
             <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
-              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
-                Datum (Lernzeit-Tag)
-                <input type="date" id="timeEditDateInput" class="select-box" style="width:155px;">
-              </label>
-              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
-                Stunden
-                <input type="number" id="timeEditHoursInput" min="0" max="999" class="select-box" style="width:82px;">
-              </label>
-              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
-                Minuten
-                <input type="number" id="timeEditMinutesInput" min="0" max="59" class="select-box" style="width:82px;">
-              </label>
-              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">
-                Sekunden
-                <input type="number" id="timeEditSecondsInput" min="0" max="59" class="select-box" style="width:82px;">
-              </label>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">Datum (Lernzeit-Tag)<input type="date" id="timeEditDateInput" class="select-box" style="width:155px;"></label>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">Stunden<input type="number" id="timeEditHoursInput" min="0" max="999" class="select-box" style="width:82px;"></label>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">Minuten<input type="number" id="timeEditMinutesInput" min="0" max="59" class="select-box" style="width:82px;"></label>
+              <label style="display:flex; flex-direction:column; gap:4px; font-size:0.82rem; font-weight:700;">Sekunden<input type="number" id="timeEditSecondsInput" min="0" max="59" class="select-box" style="width:82px;"></label>
             </div>
             <div id="timeEditLogsSection" style="margin-top:14px;">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
@@ -1020,8 +941,7 @@ function ensureEditTaskTimeModalExists() {
           </div>
         </div>
       </div>
-    `;
-    document.body.insertAdjacentHTML('beforeend', modalHtml);
+    `);
     return;
   }
 
@@ -1052,6 +972,17 @@ function ensureEditTaskTimeModalExists() {
       <div id="timeEditLogsList" style="display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto;"></div>
     `;
     modalEl.querySelector('.modal-body')?.appendChild(secDiv);
+  }
+}
+
+function showEditTaskTimeModalDialog() {
+  if (typeof openModal === 'function') {
+    openModal('editTaskTimeModal');
+  }
+  const el = document.getElementById('editTaskTimeModal');
+  if (el) {
+    el.classList.add('open');
+    el.style.display = 'flex';
   }
 }
 
@@ -1093,11 +1024,12 @@ function loadDateLogIntoEditModal(isoDay) {
   if (!item) return;
 
   const sec = Math.max(0, Math.floor(Number(getTaskEffectiveTimeLogs(item, wIdx, sName, iIdx, false)[isoDay]) || 0));
-  document.getElementById('timeEditOrigDate').value = isoDay;
-  document.getElementById('timeEditDateInput').value = isoDay;
-  document.getElementById('timeEditHoursInput').value = String(Math.floor(sec / 3600));
-  document.getElementById('timeEditMinutesInput').value = String(Math.floor((sec % 3600) / 60));
-  document.getElementById('timeEditSecondsInput').value = String(sec % 60);
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+  setVal('timeEditOrigDate', isoDay);
+  setVal('timeEditDateInput', isoDay);
+  setVal('timeEditHoursInput', Math.floor(sec / 3600));
+  setVal('timeEditMinutesInput', Math.floor((sec % 3600) / 60));
+  setVal('timeEditSecondsInput', sec % 60);
   renderTimeEditModalLogsList(wIdx, sName, iIdx, isoDay);
 }
 
@@ -1105,11 +1037,12 @@ function prepareNewDateLogInEditModal() {
   const wIdx = parseInt(document.getElementById('timeEditWeekIdx')?.value || '-1', 10);
   const sName = document.getElementById('timeEditShortName')?.value || '';
   const iIdx = parseInt(document.getElementById('timeEditItemIdx')?.value || '-1', 10);
-  document.getElementById('timeEditOrigDate').value = '';
-  document.getElementById('timeEditDateInput').value = getLocalIsoDate(new Date());
-  document.getElementById('timeEditHoursInput').value = '0';
-  document.getElementById('timeEditMinutesInput').value = '0';
-  document.getElementById('timeEditSecondsInput').value = '0';
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v); };
+  setVal('timeEditOrigDate', '');
+  setVal('timeEditDateInput', getLocalIsoDate(new Date()));
+  setVal('timeEditHoursInput', '0');
+  setVal('timeEditMinutesInput', '0');
+  setVal('timeEditSecondsInput', '0');
   renderTimeEditModalLogsList(wIdx, sName, iIdx, '');
 }
 
@@ -1144,21 +1077,27 @@ function openEditTaskTimeModal(weekIdx, shortName, itemIdx, event) {
   const item = appState?.weeks?.[weekIdx]?.cells?.[shortName]?.[itemIdx];
   if (!item) return;
 
-  syncRunningTimersWithClock();
+  if (typeof syncRunningTimersWithClock === 'function') syncRunningTimersWithClock();
   if (
     activeTaskTimer &&
     activeTaskTimer.weekIdx === weekIdx &&
     activeTaskTimer.shortName === shortName &&
-    activeTaskTimer.itemIdx === itemIdx
+    activeTaskTimer.itemIdx === itemIdx &&
+    typeof commitActiveTaskTimerElapsed === 'function'
   ) {
     commitActiveTaskTimerElapsed();
   }
 
-  document.getElementById('timeEditWeekIdx').value = String(weekIdx);
-  document.getElementById('timeEditShortName').value = shortName;
-  document.getElementById('timeEditItemIdx').value = String(itemIdx);
-  document.getElementById('timeEditTaskLabel').textContent =
-    `${shortName} (${getWeekShortName(weekIdx)}): ${stripModuleBracketsFromText(item.text, shortName)}`;
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v ?? ''); };
+  const setText = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = String(t ?? ''); };
+
+  setVal('timeEditWeekIdx', weekIdx);
+  setVal('timeEditShortName', shortName);
+  setVal('timeEditItemIdx', itemIdx);
+  setText(
+    'timeEditTaskLabel',
+    `${shortName} (${getWeekShortName(weekIdx)}): ${stripModuleBracketsFromText(item.text, shortName)}`
+  );
 
   const allDates = Object.keys(getTaskEffectiveTimeLogs(item, weekIdx, shortName, itemIdx, false)).sort();
   let targetIso = '';
@@ -1171,10 +1110,19 @@ function openEditTaskTimeModal(weekIdx, shortName, itemIdx, event) {
     }
   }
   if (!targetIso && allDates.length > 0) targetIso = allDates[allDates.length - 1];
-  if (targetIso) loadDateLogIntoEditModal(targetIso);
-  else prepareNewDateLogInEditModal();
 
-  openModal('editTaskTimeModal');
+  if (targetIso && typeof loadDateLogIntoEditModal === 'function') {
+    loadDateLogIntoEditModal(targetIso);
+  } else if (typeof prepareNewDateLogInEditModal === 'function') {
+    prepareNewDateLogInEditModal();
+  } else {
+    const totalSec = getTaskElapsedSeconds(item, weekIdx, shortName, itemIdx);
+    setVal('timeEditHoursInput', Math.floor(totalSec / 3600));
+    setVal('timeEditMinutesInput', Math.floor((totalSec % 3600) / 60));
+    setVal('timeEditSecondsInput', totalSec % 60);
+  }
+
+  showEditTaskTimeModalDialog();
 }
 
 function saveEditedTaskTime() {
@@ -1200,9 +1148,7 @@ function saveEditedTaskTime() {
   else delete item.timeLogs[chosenIso];
 
   syncTaskElapsedFromLogs(item);
-  if (item.elapsedSec > 0 && !item.done) {
-    item.inProgress = true;
-  }
+  if (item.elapsedSec > 0 && !item.done) item.inProgress = true;
   if (
     activeTaskTimer &&
     activeTaskTimer.weekIdx === wIdx &&
@@ -2210,7 +2156,6 @@ function renderTimeStudioView() {
 
   const ringCard = document.getElementById('timeStudioWeekRingCard');
   if (ringCard) {
-    // 1. Hauptkreis: Module + Aufgabentyp-Nuancen (alle in dieser Woche geleisteten Zeiten)
     const timeSegments = [];
     if (totalWeekSec > 0) {
       moduleBreakdown.forEach(m => {
@@ -2251,7 +2196,6 @@ function renderTimeStudioView() {
       modPathsHtml = `<circle cx="90" cy="90" r="71" fill="none" stroke="var(--primary-border)" stroke-width="24"></circle>`;
     }
 
-    // 2. Kleiner Extra-Kreis daneben: Planmäßig vs. ⚡ Vorgearbeitet vs. ↩️ Nachgearbeitet
     const relSegments = [
       { key: 'planned', label: 'Planmäßig', sec: plannedWeekSec, color: 'var(--primary, #C66A7A)' },
       { key: 'ahead', label: '⚡ Vorgearbeitet', sec: aheadWeekSec, color: WORKED_AHEAD_COLOR },
@@ -2496,7 +2440,6 @@ function renderTimeStudioView() {
 
   const viewTimeEl = document.getElementById('viewTime');
   if (viewTimeEl) {
-    // Extra-Analyse: Vorgearbeitet & Nachgearbeitet
     let aheadBehindEl = document.getElementById('timeStudioAheadBehindAnalysis');
     if (!aheadBehindEl) {
       aheadBehindEl = document.createElement('div');
@@ -2575,7 +2518,6 @@ function renderTimeStudioView() {
       </div>
     `;
 
-    // Tagesgenaue Wochenübersicht aller Wochen mit Zeiterfassung
     let bottomOverviewEl = document.getElementById('timeStudioAllTrackedWeeksOverview');
     if (!bottomOverviewEl) {
       bottomOverviewEl = document.createElement('div');
