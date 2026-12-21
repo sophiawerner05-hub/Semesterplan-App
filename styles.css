@@ -3110,4 +3110,81 @@ body.iphone-view-mode.landscape-mode .docs-compact-grid {
     margin: 0 !important;
     padding: 10px !important;
   }
+  /* =========================================================
+     ÜBERFÄLLIGE / NICHT GESCHAFFTE AUFGABEN (VORWOCHEN)
+     ========================================================= */
+  .task-item.task-overdue,
+  .focus-task-card.task-overdue,
+  .time-studio-task-row.task-overdue {
+    background: rgba(217, 119, 6, 0.12) !important;
+    border-left: 4px solid #d97706 !important;
+    border-color: rgba(217, 119, 6, 0.35) !important;
+  }
+
+  .task-item.task-overdue .task-text,
+  .focus-task-card.task-overdue .task-text,
+  .time-studio-task-row.task-overdue .task-text {
+    color: #92400e !important;
+    font-weight: 600;
+  }
+
+  /* Im Dark-Mode gut lesbar */
+  [data-theme="dark"] .task-item.task-overdue,
+  [data-theme="obsidian"] .task-item.task-overdue,
+  [data-theme="cosmos"] .task-item.task-overdue,
+  [data-theme="amethyst"] .task-item.task-overdue,
+  [data-theme="espresso"] .task-item.task-overdue {
+    background: rgba(245, 158, 11, 0.16) !important;
+    border-left-color: #f59e0b !important;
+  }
+
+  [data-theme="dark"] .task-item.task-overdue .task-text,
+  [data-theme="obsidian"] .task-item.task-overdue .task-text,
+  [data-theme="cosmos"] .task-item.task-overdue .task-text,
+  [data-theme="amethyst"] .task-item.task-overdue .task-text,
+  [data-theme="espresso"] .task-item.task-overdue .task-text {
+    color: #fcd34d !important;
+  }
+
+  /* Einheitliche Datei-/Ordner-Chips in Semesterübersicht & Zeiterfassung */
+  .task-docs-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+  }
+
+  .task-doc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    border-radius: 999px;
+    border: 1px solid var(--primary-border, #F0E1E4);
+    background: var(--bg-soft, #F9EFEF);
+    color: var(--primary-dark, #8E3A49);
+    cursor: pointer;
+    max-width: 100%;
+    transition: transform 0.12s ease, opacity 0.12s ease;
+  }
+
+  .task-doc-chip:hover {
+    opacity: 0.9;
+    transform: translateY(-1px);
+  }
+
+  .task-doc-chip.solution-chip {
+    background: rgba(16, 185, 129, 0.12);
+    border-color: rgba(16, 185, 129, 0.35);
+    color: #065f46;
+  }
+
+  .task-doc-chip-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 170px;
+  }
 }
