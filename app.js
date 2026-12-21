@@ -80,25 +80,6 @@ function getTaskVisualStatusClass(weekIdx, item) {
 /* =========================================================
    UNABHÄNGIGES SCROLL-MANAGEMENT PRO ANSICHT (MIT SPERRE)
    ========================================================= */
-function getScrollableAncestors() {
-  const set = new Set();
-  if (document.scrollingElement) set.add(document.scrollingElement);
-  if (document.documentElement) set.add(document.documentElement);
-  if (document.body) set.add(document.body);
-
-  ['main', '.container', '.app-shell', '#app', '#viewTime', '#viewTable', '#viewFocus', '#viewDocs', '#viewEmail'].forEach(sel => {
-    const el = document.querySelector(sel);
-    if (el) set.add(el);
-  });
-
-  let node = document.getElementById('viewTime');
-  while (node && node !== document.body) {
-    set.add(node);
-    node = node.parentElement;
-  }
-  return Array.from(set);
-}
-
 function getAppScrollTop() {
   if (typeof window.scrollY === 'number' && window.scrollY > 0) {
     return Math.round(window.scrollY);
@@ -106,12 +87,14 @@ function getAppScrollTop() {
   if (document.scrollingElement && document.scrollingElement.scrollTop > 0) {
     return Math.round(document.scrollingElement.scrollTop);
   }
-  const containers = getScrollableAncestors();
-  for (const el of containers) {
-    if (el && typeof el.scrollTop === 'number' && el.scrollTop > 0) {
-      return Math.round(el.scrollTop);
-    }
+  if (document.documentElement && document.documentElement.scrollTop > 0) {
+    return Math.round(document.documentElement.scrollTop);
   }
+  if (document.body && document.body.scrollTop > 0) {
+    return Math.round(document.body.scrollTop);
+  }
+  const mainEl = document.querySelector('main');
+  if (mainEl && mainEl.scrollTop > 0) return Math.round(mainEl.scrollTop);
   return 0;
 }
 
@@ -121,22 +104,16 @@ function applyScrollPositionImmediate(targetY = 0) {
   const prevBehavior = htmlEl ? htmlEl.style.scrollBehavior : '';
   if (htmlEl) htmlEl.style.scrollBehavior = 'auto';
 
-  try {
-    window.scrollTo({ top: y, left: 0, behavior: 'instant' });
-  } catch (e) {
-    window.scrollTo(0, y);
-  }
-
+  window.scrollTo(0, y);
   if (document.scrollingElement) document.scrollingElement.scrollTop = y;
   if (document.documentElement) document.documentElement.scrollTop = y;
   if (document.body) document.body.scrollTop = y;
 
   if (y === 0) {
-    getScrollableAncestors().forEach(el => {
-      if (el !== document.documentElement && el !== document.body && el !== document.scrollingElement) {
-        if (typeof el.scrollTop === 'number') {
-          el.scrollTop = 0;
-        }
+    // Jeden eventuell gescrollten Wrapper-Container (außer offenen Modals) zuverlässig auf 0 setzen
+    document.querySelectorAll('main, section, div').forEach(el => {
+      if (el.scrollTop > 0 && !el.closest('.modal-backdrop.open')) {
+        el.scrollTop = 0;
       }
     });
   }
@@ -156,8 +133,8 @@ function setAppScrollTop(targetY = 0, lockDuringRestore = true) {
     applyScrollPositionImmediate(y);
     requestAnimationFrame(() => applyScrollPositionImmediate(y));
   });
-  setTimeout(() => applyScrollPositionImmediate(y), 60);
-  setTimeout(() => applyScrollPositionImmediate(y), 160);
+  setTimeout(() => applyScrollPositionImmediate(y), 50);
+  setTimeout(() => applyScrollPositionImmediate(y), 150);
 
   if (lockDuringRestore) {
     tabScrollUnlockTimer = setTimeout(() => {
@@ -273,6 +250,7 @@ function ensureCheckboxAndTimeLayoutStyles() {
       accent-color: var(--primary, #C66A7A);
       margin-right: 6px;
     }
+    .task-item,
     .task-item .task-main-row,
     .task-item .task-text {
       cursor: pointer;
@@ -1341,7 +1319,10 @@ function getLinkedTaskDisplayText() {
 
 function prepareTaskInTimeStudio(weekIdx, shortName, itemIdx, event, preferredMode = 'pomodoro') {
   if (event) {
-    if (event.target && event.target.closest('button, input, a, .task-menu-wrapper, .drag-handle')) {
+    if (
+      event.target &&
+      event.target.closest('button, input, a, .task-menu-wrapper, .drag-handle, .task-docs-row, .task-doc-chip, .doc-folder-box, .doc-folder-toggle')
+    ) {
       return;
     }
     event.stopPropagation();
@@ -1956,8 +1937,8 @@ function renderTimeStudioView() {
               : '';
 
             return `
-              <li class="task-item ${statusClass}">
-                <div class="task-main-row" onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
+              <li class="task-item ${statusClass}" onclick="prepareTaskInTimeStudio(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx}, event, 'pomodoro')">
+                <div class="task-main-row">
                   <input type="checkbox" class="task-checkbox" ${e.item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${e.weekIdx}, '${escapeAttr(e.shortName)}', ${e.itemIdx})">
                   <span class="task-text">
                     ${escapeHtml(e.cleanText)} ${inProgBadge}
@@ -2052,8 +2033,6 @@ function switchTab(tabName, options = {}) {
     tabScrollPositions[prevTab] = getAppScrollTop();
   }
 
-  // Sperren und vor dem Umschalten auf 0 setzen, damit der Browser beim Schrumpfen der Seite
-  // nicht den alten Scroll-Wert auf die neue Ansicht klemmt.
   isRestoringTabScroll = true;
   if (tabScrollUnlockTimer) {
     clearTimeout(tabScrollUnlockTimer);
@@ -2429,12 +2408,13 @@ function renderTable(stats) {
             return `
               <li class="task-item ${statusClass}"
                   draggable="true"
+                  onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')"
                   ondragstart="handleTaskDragStart(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})"
                   ondragend="handleTaskDragEnd(event)"
                   ondragover="handleTaskDragOverItem(event)"
                   ondragleave="handleTaskDragLeaveItem(event)"
                   ondrop="handleTaskDropOnItem(event, ${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-                <div class="task-main-row" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+                <div class="task-main-row">
                   <span class="drag-handle" onclick="event.stopPropagation();" title="Ziehen zum Verschieben (nimmt angehängte Dateien automatisch mit!)">⠿</span>
                   <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
                   <span class="task-text">
@@ -2756,10 +2736,11 @@ function renderFocusView() {
       const actionMenuHtml = buildTaskActionMenuHtml(selIdx, mod.shortName, idx, item, 'foc');
       return `
         <li class="task-item ${statusClass} ${isRunningThis ? 'timer-running' : ''}"
+            onclick="prepareTaskInTimeStudio(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')"
             ondragover="handleTaskDragOverItem(event)"
             ondragleave="handleTaskDragLeaveItem(event)"
             ondrop="handleTaskDropOnItem(event, ${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
-          <div class="task-main-row" onclick="prepareTaskInTimeStudio(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+          <div class="task-main-row">
             <input type="checkbox" class="task-checkbox" ${item.done ? 'checked' : ''} onclick="event.stopPropagation();" onchange="toggleTaskDone(${selIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
             <span class="task-text">
               ${escapeHtml(cleanItemText)} ${inProgBadge} ${timeBadge}
@@ -2808,8 +2789,8 @@ function renderFocusView() {
           const docsChipsHtml = renderTaskDocChipsHtml(taskDocs, `ovd_${wIdx}_${mod.shortName.replace(/\s+/g, '')}_${idx}`);
           const statusCls = getTaskVisualStatusClass(wIdx, item);
           return `
-            <li class="task-item ${statusCls}">
-              <div class="task-main-row" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+            <li class="task-item ${statusCls}" onclick="prepareTaskInTimeStudio(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx}, event, 'pomodoro')">
+              <div class="task-main-row">
                 <input type="checkbox" class="task-checkbox" onclick="event.stopPropagation();" onchange="toggleTaskDone(${wIdx}, '${escapeAttr(mod.shortName)}', ${idx})">
                 <span class="task-text">
                   ${escapeHtml(cleanItemText)} ${item.inProgress ? '<span class="inprogress-tag">⏳ Angefangen</span>' : ''}
